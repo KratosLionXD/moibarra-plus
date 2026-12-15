@@ -3,7 +3,13 @@ package dev.moibarra
 // TUTTE le decisioni su cosa va nella Now Bar stanno qui.
 // È Kotlin puro: lo modifichi e lo provi con i test, senza telefono.
 
-enum class Mode { OFF, PROGRESS, ONGOING }
+data class AppSettings(
+    val enabled: Boolean = false,
+    val progress: Boolean = true,
+    val otp: Boolean = false,
+    val ongoing: Boolean = false,
+    val blockedWords: String = "",
+)
 
 data class Source(
     val title: String,
@@ -17,31 +23,55 @@ data class Source(
     val call: Boolean = false,
 )
 
-data class Decision(val show: Boolean, val reason: String, val percent: Int? = null)
+data class Decision(val show: Boolean, val reason: String, val percent: Int? = null, val code: String? = null)
 
-fun decide(source: Source, mode: Mode, blockedWords: List<String> = emptyList()): Decision {
+private val otpKeyword = Regex(
+    """\b(otp|codice|code|verifica|verification|passcode|pin|one[- ]time)\b""",
+    RegexOption.IGNORE_CASE,
+)
+private val notOtp = Regex(
+    """codice (sconto|promo|promozionale|fiscale)|discount code|promo code|coupon|tracking|tracciamento""",
+    RegexOption.IGNORE_CASE,
+)
+// 4-8 cifre, oppure 123-456. Niente importi, orari, date o numeri di telefono
+private val otpNumber = Regex("""(?<![\d€$+.,:/-])(\d{3}[- ]\d{3}|\d{4,8})(?![\d%]|[.,:/-]\d| ?€)""")
+
+fun findCode(content: String): String? {
+    val keyword = otpKeyword.find(content) ?: return null
+    if (notOtp.containsMatchIn(content)) return null
+    val numbers = otpNumber.findAll(content).toList()
+    val match = numbers.firstOrNull { it.range.first > keyword.range.first } ?: numbers.firstOrNull()
+    return match?.value?.filter { it.isDigit() }
+}
+
+fun words(list: String): List<String> = list.split(",", "\n").map { it.trim() }.filter { it.isNotEmpty() }
+
+fun decide(source: Source, settings: AppSettings, globalBlocked: String = ""): Decision {
     fun skip(reason: String) = Decision(false, reason)
 
-    if (mode == Mode.OFF) return skip("app disattivata")
+    if (!settings.enabled) return skip("app disattivata")
     if (source.groupSummary) return skip("riepilogo di gruppo")
     if (source.media) return skip("player multimediale (ha già la Now Bar)")
     if (source.call) return skip("chiamata (la gestisce il sistema)")
     if (source.title.isBlank()) return skip("senza titolo")
 
-    val content = "${source.title} ${source.text}"
-    blockedWords.firstOrNull { it.isNotBlank() && content.contains(it.trim(), ignoreCase = true) }
-        ?.let { return skip("parola bloccata: ${it.trim()}") }
+    val content = "${source.title}\n${source.text}"
+    (words(globalBlocked) + words(settings.blockedWords))
+        .firstOrNull { content.contains(it, ignoreCase = true) }
+        ?.let { return skip("parola bloccata: $it") }
 
-    // Solo la barra di avanzamento vera di Android, mai percentuali lette dal testo
-    val percent = if (!source.indeterminate && source.progressMax > 0) {
-        (source.progress.toLong() * 100 / source.progressMax).toInt().coerceIn(0, 100)
-    } else {
-        null
+    if (settings.otp) {
+        findCode(content)?.let { return Decision(true, "codice OTP", code = it) }
     }
 
-    if (percent != null) {
-        return if (percent >= 100) skip("avanzamento completato") else Decision(true, "barra $percent%", percent)
+    // Una notifica con barra segue solo l'opzione "barra": il backup non rientra da "in corso"
+    if (source.progressMax > 0 || source.indeterminate) {
+        if (!settings.progress) return skip("barra di avanzamento disattivata")
+        if (!source.indeterminate) {
+            val percent = (source.progress.toLong() * 100 / source.progressMax).toInt().coerceIn(0, 100)
+            return if (percent >= 100) skip("avanzamento completato") else Decision(true, "barra $percent%", percent)
+        }
     }
-    if (mode == Mode.ONGOING && source.ongoing) return Decision(true, "notifica in corso")
-    return skip(if (mode == Mode.PROGRESS) "nessuna barra di avanzamento" else "non è in corso")
+    if (settings.ongoing && source.ongoing) return Decision(true, "notifica in corso")
+    return skip("niente da mostrare")
 }

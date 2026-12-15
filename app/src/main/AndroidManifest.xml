@@ -13,9 +13,13 @@
     <!-- Nessun permesso INTERNET: le notifiche non possono uscire dal telefono -->
     <application
         android:allowBackup="false"
+        android:enableOnBackInvokedCallback="false"
         android:icon="@drawable/ic_bar"
         android:label="MoiBarra+"
-        android:theme="@android:style/Theme.DeviceDefault.DayNight">
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <meta-data
+            android:name="com.samsung.android.support.ongoing_activity"
+            android:value="true" />
         <activity
             android:name=".MainActivity"
             android:exported="true">
@@ -24,6 +28,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver
+            android:name=".CopyReceiver"
+            android:exported="false" />
         <service
             android:name=".BarListenerService"
             android:exported="false"

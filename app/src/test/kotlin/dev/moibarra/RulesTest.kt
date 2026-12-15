@@ -2,30 +2,50 @@ package dev.moibarra
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // Ogni falso positivo che trovi: aggiungi qui un caso, poi correggi Rules.kt
 class RulesTest {
-    private val download = Source("Download", "file.zip", progress = 30, progressMax = 60)
+    private val on = AppSettings(enabled = true)
+    private val whatsapp = AppSettings(enabled = true, progress = false, otp = true)
+    private val backup = Source("Backup in corso", "30%", progress = 30, progressMax = 100, ongoing = true)
 
-    @Test fun barraVera() = assertEquals(50, decide(download, Mode.PROGRESS).percent)
+    @Test fun barraVera() = assertEquals(30, decide(backup, on).percent)
 
     @Test fun percentualeNelTestoIgnorata() =
-        assertFalse(decide(Source("Offerta", "Sconto 50% sul tuo ordine"), Mode.PROGRESS).show)
+        assertFalse(decide(Source("Offerta", "Sconto 50% sul tuo ordine"), on).show)
 
-    @Test fun appSpenta() = assertFalse(decide(download, Mode.OFF).show)
+    @Test fun appSpenta() = assertFalse(decide(backup, AppSettings()).show)
 
-    @Test fun completato() = assertFalse(decide(download.copy(progress = 60), Mode.PROGRESS).show)
+    @Test fun completato() = assertFalse(decide(backup.copy(progress = 100), on).show)
 
-    @Test fun parolaBloccata() =
-        assertFalse(decide(download, Mode.PROGRESS, listOf(" DOWNLOAD ")).show)
+    @Test fun parolaBloccata() {
+        assertFalse(decide(backup, on, " BACKUP ").show)
+        assertFalse(decide(backup, on.copy(blockedWords = "backup")).show)
+    }
+
+    @Test fun backupWhatsappIgnoratoAncheSeInCorso() =
+        assertFalse(decide(backup, whatsapp.copy(ongoing = true)).show)
+
+    @Test fun otp() {
+        assertEquals("123456", decide(Source("Banca", "Il tuo codice è 123-456"), whatsapp).code)
+        assertEquals("48213", findCode("48213 is your verification code"))
+    }
+
+    @Test fun nonSonoOtp() {
+        assertNull(findCode("Usa il codice sconto 2025"))
+        assertNull(findCode("Ci vediamo alle 18:30, porta 1500 €"))
+        assertNull(findCode("Il codice non è arrivato, chiamami al +393331234567"))
+        assertNull(findCode("Ordine 123456 spedito"))
+    }
 
     @Test fun inCorsoSoloSeRichiesto() {
         val ride = Source("Autista in arrivo", "3 min", ongoing = true)
-        assertFalse(decide(ride, Mode.PROGRESS).show)
-        assertTrue(decide(ride, Mode.ONGOING).show)
+        assertFalse(decide(ride, on).show)
+        assertTrue(decide(ride, on.copy(ongoing = true)).show)
     }
 
-    @Test fun mediaEsclusi() = assertFalse(decide(download.copy(media = true), Mode.ONGOING).show)
+    @Test fun mediaEsclusi() = assertFalse(decide(backup.copy(media = true), on).show)
 }

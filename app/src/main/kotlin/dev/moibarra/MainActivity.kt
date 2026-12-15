@@ -5,144 +5,356 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.drawable.Drawable
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.widget.Button
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.Gravity
+import android.view.WindowInsets
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.TextView
+import android.widget.Switch
+import dev.moibarra.Ui.add
+import dev.moibarra.Ui.card
+import dev.moibarra.Ui.column
+import dev.moibarra.Ui.dp
+import dev.moibarra.Ui.label
+import dev.moibarra.Ui.rounded
+import dev.moibarra.Ui.row
+import dev.moibarra.Ui.section
+
+private class App(val pkg: String, val name: String, val icon: Drawable)
 
 class MainActivity : Activity() {
     private lateinit var store: Store
-    private lateinit var status: TextView
+    private lateinit var content: LinearLayout
+    private lateinit var nav: LinearLayout
+    private var tab = 0
+    private var search = ""
+    private var selected: String? = null
+
+    private val apps by lazy {
+        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        packageManager.queryIntentActivities(launcher, 0)
+            .filter { it.activityInfo.packageName != packageName }
+            .distinctBy { it.activityInfo.packageName }
+            .map { App(it.activityInfo.packageName, it.loadLabel(packageManager).toString(), it.loadIcon(packageManager)) }
+            .sortedBy { it.name.lowercase() }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         store = Store(this)
+        tab = savedInstanceState?.getInt("tab") ?: 0
+        selected = savedInstanceState?.getString("selected")
 
-        val column = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 48, 48, 48)
+        content = column().apply { setPadding(dp(20), dp(48), dp(20), dp(32)) }
+        nav = LinearLayout(this).apply {
+            background = rounded(Ui.SURFACE, 40)
+            setPadding(dp(6), dp(6), dp(6), dp(6))
         }
-        status = TextView(this).apply { textSize = 16f }
-        column.addView(status)
+        val root = column().apply { setBackgroundColor(Ui.BACKGROUND) }
+        root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        root.addView(nav, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(32), dp(4), dp(32), dp(8)) })
+        root.setOnApplyWindowInsetsListener { view, insets ->
+            val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
+            view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setContentView(root)
+    }
 
-        fun button(label: String, onClick: () -> Unit) = column.addView(Button(this).apply {
-            text = label
-            isAllCaps = false
-            setOnClickListener { onClick() }
-        })
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putInt("tab", tab)
+        outState.putString("selected", selected)
+    }
 
-        button("1. Consenti le notifiche") {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (selected != null) {
+            selected = null
+            render()
+        } else {
+            @Suppress("DEPRECATION")
+            super.onBackPressed()
         }
-        button("2. Accesso alle notifiche") {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        }
-        button("Se è grigio: impostazioni app → ⋮ → Consenti impostazioni limitate") {
-            startActivity(
-                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName"))
-            )
-        }
-        button("3. Permesso Live Update") {
-            startActivity(
-                Intent(Settings.ACTION_APP_NOTIFICATION_PROMOTION_SETTINGS)
-                    .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
-            )
-        }
-        button("Scegli le app") { chooseApp() }
-        button("Parole bloccate") { editBlockedWords() }
-        button("Prova la Now Bar") { test() }
-        button("Rimuovi la prova") { LiveUpdate.cancel(this, "test") }
-        button("Registro decisioni") { showLog() }
-
-        setContentView(ScrollView(this).apply {
-            fitsSystemWindows = true
-            addView(column)
-        })
     }
 
     override fun onResume() {
         super.onResume()
-        refresh()
+        render()
     }
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) =
-        refresh()
+        render()
 
-    private fun refresh() {
-        val manager = getSystemService(NotificationManager::class.java)
-        val listening = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
-            ?.contains("$packageName/") == true
-        fun mark(ok: Boolean) = if (ok) "✅" else "❌"
-        status.text = "${mark(manager.areNotificationsEnabled())} Notifiche\n" +
-            "${mark(listening)} Accesso alle notifiche\n" +
-            "${mark(manager.canPostPromotedNotifications())} Live Update"
-    }
-
-    private fun chooseApp() {
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = packageManager.queryIntentActivities(launcher, 0)
-            .map { it.activityInfo.packageName to it.loadLabel(packageManager).toString() }
-            .filter { it.first != packageName }
-            .distinctBy { it.first }
-            .sortedWith(compareBy({ store.mode(it.first) == Mode.OFF }, { it.second.lowercase() }))
-        val names = mapOf(Mode.OFF to "", Mode.PROGRESS to "  [solo barra]", Mode.ONGOING to "  [in corso]")
-        val labels = apps.map { it.second + names[store.mode(it.first)] }.toTypedArray()
-
-        AlertDialog.Builder(this)
-            .setTitle("App")
-            .setItems(labels) { _, index -> chooseMode(apps[index].first, apps[index].second) }
-            .setNegativeButton("Chiudi", null)
-            .show()
-    }
-
-    private fun chooseMode(pkg: String, label: String) {
-        val options = arrayOf("Spenta", "Solo con barra di avanzamento", "Anche ogni notifica in corso")
-        AlertDialog.Builder(this)
-            .setTitle(label)
-            .setSingleChoiceItems(options, store.mode(pkg).ordinal) { dialog, index ->
-                store.setMode(pkg, Mode.entries[index])
-                dialog.dismiss()
-                chooseApp()
+    private fun render() {
+        content.removeAllViews()
+        when (tab) {
+            0 -> home()
+            1 -> apps.firstOrNull { it.pkg == selected }?.let(::appDetail) ?: appList()
+            else -> settings()
+        }
+        nav.removeAllViews()
+        listOf("Home", "App", "Impostazioni").forEachIndexed { index, title ->
+            val item = label(title, 14f, Ui.ACCENT, bold = index == tab).apply {
+                gravity = Gravity.CENTER
+                setPadding(0, dp(14), 0, dp(14))
+                if (index == tab) background = rounded(Ui.RAISED, 32)
+                setOnClickListener {
+                    tab = index
+                    selected = null
+                    render()
+                }
             }
-            .show()
+            nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
+        }
     }
 
-    private fun editBlockedWords() {
+    private fun hasNotifications() = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
+
+    private fun hasListener() = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+        ?.contains("$packageName/") == true
+
+    private fun hasPromotion() = Build.VERSION.SDK_INT >= 36 &&
+        getSystemService(NotificationManager::class.java).canPostPromotedNotifications()
+
+    private fun home() {
+        content.add(label("MoiBarra+", 40f, bold = true))
+
+        val ready = hasNotifications() && hasListener() && hasPromotion()
+        val status = card().apply { setPadding(dp(20), dp(20), dp(20), dp(20)) }
+        val toggle = toggle(store.enabled) { on ->
+            store.enabled = on
+            BarListenerService.refresh()
+            render()
+        }
+        val title = when {
+            !store.enabled -> "In pausa"
+            ready -> "MoiBarra+ è attiva"
+            else -> "Mancano dei permessi"
+        }
+        status.add(row(title, if (ready) "Tutto pronto" else "Apri Impostazioni", end = toggle))
+        content.add(status, 24)
+
+        val tiles = LinearLayout(this)
+        fun tile(title: String, subtitle: String, onClick: () -> Unit) {
+            val view = column().apply {
+                background = rounded(Ui.SURFACE)
+                gravity = Gravity.CENTER
+                setPadding(dp(8), dp(22), dp(8), dp(22))
+                setOnClickListener { onClick() }
+            }
+            view.add(label(title, 15f, Ui.ACCENT, bold = true).apply { gravity = Gravity.CENTER })
+            view.add(label(subtitle, 12f, Ui.MUTED).apply { gravity = Gravity.CENTER }, 4)
+            tiles.addView(view, LinearLayout.LayoutParams(0, -1, 1f).apply {
+                if (tiles.childCount > 0) marginStart = dp(10)
+            })
+        }
+        tile("Prova", "Now Bar") { test() }
+        tile("Ferma", "la prova") { LiveUpdate.cancel(this, "test") }
+        tile("App", "${apps.count { store.app(it.pkg).enabled }} attive") {
+            tab = 1
+            render()
+        }
+        content.add(tiles, 12)
+
+        content.section("Decisioni recenti")
+        val log = store.log()
+        val list = card()
+        if (log.isEmpty()) list.add(row("Ancora niente", "Scegli un'app e aspetta una notifica"))
+        log.take(30).forEach { entry ->
+            val app = apps.firstOrNull { it.pkg == entry.pkg }
+            list.add(row(app?.name ?: entry.pkg, "${entry.time} · ${entry.reason}", app?.icon) {
+                AlertDialog.Builder(this)
+                    .setTitle(app?.name ?: entry.pkg)
+                    .setMessage("${entry.title}\n\n${entry.reason}")
+                    .setPositiveButton("OK", null)
+                    .show()
+            })
+        }
+        content.add(list, 12)
+    }
+
+    private fun appList() {
+        content.add(label("App", 34f, bold = true))
+        val field = EditText(this).apply {
+            setText(search)
+            hint = "Cerca"
+            setSingleLine()
+            setTextColor(Ui.TEXT)
+            setHintTextColor(Ui.MUTED)
+            background = rounded(Ui.SURFACE)
+            setPadding(dp(20), dp(14), dp(20), dp(14))
+        }
+        content.add(field, 20)
+        val list = card()
+        content.add(list, 12)
+
+        fun fill() {
+            list.removeAllViews()
+            apps.filter { it.name.contains(search, ignoreCase = true) }
+                .sortedBy { !store.app(it.pkg).enabled }
+                .forEach { app ->
+                    val settings = store.app(app.pkg)
+                    val summary = if (!settings.enabled) "" else listOfNotNull(
+                        "barra".takeIf { settings.progress },
+                        "OTP".takeIf { settings.otp },
+                        "in corso".takeIf { settings.ongoing },
+                    ).joinToString(" · ")
+                    val switch = toggle(settings.enabled) { on -> update(app.pkg) { it.copy(enabled = on) } }
+                    list.add(row(app.name, summary, app.icon, switch) {
+                        selected = app.pkg
+                        render()
+                    })
+                }
+        }
+        fill()
+        field.addTextChangedListener(object : TextWatcher {
+            override fun afterTextChanged(s: Editable?) {
+                search = s.toString()
+                fill()
+            }
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+        })
+    }
+
+    private fun update(pkg: String, change: (AppSettings) -> AppSettings) {
+        store.save(pkg, change(store.app(pkg)))
+        BarListenerService.refresh()
+    }
+
+    private fun appDetail(app: App) {
+        content.add(label("‹ App", 18f, Ui.ACCENT).apply {
+            setPadding(0, 0, dp(24), dp(12))
+            setOnClickListener {
+                selected = null
+                render()
+            }
+        })
+        content.add(label(app.name, 34f, bold = true))
+        val settings = store.app(app.pkg)
+
+        fun option(card: LinearLayout, title: String, hint: String, checked: Boolean, change: (AppSettings, Boolean) -> AppSettings) {
+            card.add(row(title, hint, end = toggle(checked) { on -> update(app.pkg) { change(it, on) } }))
+        }
+
+        val main = card()
+        option(main, "Attiva", "Usa la Now Bar per questa app", settings.enabled) { s, on -> s.copy(enabled = on) }
+        content.add(main, 20)
+
+        content.section("Cosa mostrare")
+        val what = card()
+        option(what, "Barra di avanzamento", "Download, caricamenti, backup", settings.progress) { s, on -> s.copy(progress = on) }
+        option(what, "Codici OTP", "Codice di verifica con tasto Copia", settings.otp) { s, on -> s.copy(otp = on) }
+        option(what, "Notifiche in corso", "Taxi, consegne, timer", settings.ongoing) { s, on -> s.copy(ongoing = on) }
+        content.add(what, 12)
+
+        content.section("Filtri")
+        val filters = card()
+        filters.add(row("Parole bloccate", settings.blockedWords.ifBlank { "Nessuna" }) {
+            editWords(settings.blockedWords) { value -> update(app.pkg) { it.copy(blockedWords = value) } }
+        })
+        content.add(filters, 12)
+    }
+
+    private fun settings() {
+        content.add(label("Impostazioni", 34f, bold = true))
+
+        content.section("Permessi")
+        val permissions = card()
+        fun permission(title: String, ok: Boolean, onClick: () -> Unit) {
+            val mark = label(if (ok) "Concesso" else "Manca", 13f, if (ok) Ui.ACCENT else Ui.WARNING)
+            permissions.add(row(title, end = mark, onClick = onClick))
+        }
+        permission("Notifiche", hasNotifications()) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        }
+        permission("Accesso alle notifiche", hasListener()) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        }
+        permission("Live Update", hasPromotion()) { openPromotionSettings() }
+        permissions.add(row("Impostazioni limitate", "Se l'accesso è grigio: ⋮ → Consenti impostazioni limitate") {
+            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+        })
+        content.add(permissions, 12)
+
+        content.section("Filtri")
+        val filters = card()
+        filters.add(row("Parole bloccate", store.blockedWords.ifBlank { "Nessuna" }) { editWords(store.blockedWords) {
+            store.blockedWords = it
+            BarListenerService.refresh()
+        } })
+        filters.add(row("Svuota il registro") {
+            store.clearLog()
+            render()
+        })
+        content.add(filters, 12)
+
+        content.section("Informazioni")
+        val info = card()
+        val version = packageManager.getPackageInfo(packageName, 0).versionName
+        info.add(row("Versione $version", packageName))
+        content.add(info, 12)
+    }
+
+    private fun openPromotionSettings() {
+        val intent = Intent("android.settings.APP_NOTIFICATION_PROMOTION_SETTINGS")
+            .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        // Su alcune One UI questa schermata non esiste
+        runCatching { startActivity(intent) }.onFailure {
+            startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            )
+        }
+    }
+
+    private fun toggle(checked: Boolean, onChange: (Boolean) -> Unit) = Switch(this).apply {
+        isChecked = checked
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        thumbTintList = ColorStateList(states, intArrayOf(Ui.ACCENT, Ui.MUTED))
+        trackTintList = ColorStateList(states, intArrayOf(Ui.ACCENT, Ui.MUTED))
+        setOnCheckedChangeListener { _, on -> onChange(on) }
+    }
+
+    private fun editWords(current: String, save: (String) -> Unit) {
         val input = EditText(this).apply {
-            setText(store.blockedWords)
+            setText(current)
             hint = "backup, sincronizzazione"
         }
         AlertDialog.Builder(this)
             .setTitle("Parole bloccate (separate da virgola)")
             .setView(input)
-            .setPositiveButton("Salva") { _, _ -> store.blockedWords = input.text.toString() }
+            .setPositiveButton("Salva") { _, _ ->
+                save(input.text.toString())
+                render()
+            }
             .setNegativeButton("Annulla", null)
             .show()
     }
 
     private fun test() {
+        if (!hasNotifications()) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            return
+        }
         val notification = LiveUpdate.post(this, "test", "Prova MoiBarra+", "Consegna simulata", 40)
-        val manager = getSystemService(NotificationManager::class.java)
+        val promotable = Build.VERSION.SDK_INT >= 36 && notification.hasPromotableCharacteristics()
         AlertDialog.Builder(this)
             .setMessage(
-                "Notifica valida come Live Update: ${notification.hasPromotableCharacteristics()}\n" +
-                    "Permesso Live Update: ${manager.canPostPromotedNotifications()}\n\n" +
+                "Notifica valida: $promotable\n" +
+                    "Permesso Live Update: ${hasPromotion()}\n" +
+                    "Pacchetto: $packageName\n\n" +
                     "Blocca lo schermo e guarda la Now Bar."
             )
             .setPositiveButton("OK", null)
-            .show()
-    }
-
-    private fun showLog() {
-        AlertDialog.Builder(this)
-            .setTitle("Registro")
-            .setMessage(store.log().ifEmpty { "Ancora niente." })
-            .setPositiveButton("OK", null)
-            .setNegativeButton("Svuota") { _, _ -> store.clearLog() }
             .show()
     }
 }

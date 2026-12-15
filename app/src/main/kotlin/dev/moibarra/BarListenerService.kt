@@ -7,10 +7,29 @@ import android.service.notification.StatusBarNotification
 
 class BarListenerService : NotificationListenerService() {
 
+    companion object {
+        private var connected: BarListenerService? = null
+
+        // Chiamata dalla schermata quando cambi un'impostazione
+        fun refresh() {
+            connected?.sync()
+        }
+    }
+
     override fun onListenerConnected() {
-        // Riparte pulito: toglie le copie rimaste appese e rilegge quelle attive
-        val manager = getSystemService(NotificationManager::class.java)
-        manager.activeNotifications.filter { it.tag != null }.forEach { LiveUpdate.cancel(this, it.tag) }
+        connected = this
+        sync()
+    }
+
+    override fun onListenerDisconnected() {
+        connected = null
+    }
+
+    // Riparte pulito: toglie le copie rimaste appese e rilegge quelle attive
+    private fun sync() {
+        getSystemService(NotificationManager::class.java).activeNotifications
+            .filter { it.tag != null && it.tag != "test" }
+            .forEach { LiveUpdate.cancel(this, it.tag) }
         activeNotifications?.forEach(::handle)
     }
 
@@ -23,15 +42,16 @@ class BarListenerService : NotificationListenerService() {
     private fun handle(sbn: StatusBarNotification) {
         if (sbn.packageName == packageName) return
         val store = Store(this)
-        val mode = store.mode(sbn.packageName)
+        val settings = store.app(sbn.packageName)
         // Le app non scelte non vengono né lette né registrate
-        if (mode == Mode.OFF) return LiveUpdate.cancel(this, sbn.key)
+        if (!store.enabled || !settings.enabled) return LiveUpdate.cancel(this, sbn.key)
 
         val n = sbn.notification
         val extras = n.extras
+        fun string(key: String) = extras.getCharSequence(key)?.toString().orEmpty()
         val source = Source(
-            title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty(),
-            text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),
+            title = string(Notification.EXTRA_TITLE),
+            text = string(Notification.EXTRA_BIG_TEXT).ifBlank { string(Notification.EXTRA_TEXT) },
             progress = extras.getInt(Notification.EXTRA_PROGRESS),
             progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX),
             indeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE),
@@ -41,13 +61,13 @@ class BarListenerService : NotificationListenerService() {
             call = n.category == Notification.CATEGORY_CALL,
         )
 
-        val decision = decide(source, mode, store.blockedList())
+        val decision = decide(source, settings, store.blockedWords)
         store.addLog(sbn.packageName, source.title, decision.reason)
         if (!decision.show) return LiveUpdate.cancel(this, sbn.key)
 
         LiveUpdate.post(
             this, sbn.key, source.title, source.text, decision.percent,
-            open = n.contentIntent, largeIcon = n.getLargeIcon(),
+            open = n.contentIntent, largeIcon = n.getLargeIcon(), code = decision.code,
         )
     }
 }

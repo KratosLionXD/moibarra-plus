@@ -2,15 +2,19 @@
 
 Copia le notifiche delle app che scegli in una Live Update di Android 16 (Now Bar).
 
+## Due versioni
+- **samsung**: per la Now Bar del Galaxy. Usa il pacchetto `com.kakao.taxi` (nella lista bianca Samsung), quindi non può convivere con Kakao T o con altre app che usano quel nome.
+- **standard**: pacchetto `dev.moibarra`, per altri telefoni.
+
 ## Compilare
 ```powershell
-.\gradlew.bat testDebugUnitTest assembleDebug
+.\gradlew.bat testStandardDebugUnitTest assembleDebug
 ```
-APK: `app\build\outputs\apk\debug\app-debug.apk`
+APK in `app\build\outputs\apk\samsung\debug\` e `...\standard\debug\`
 
 ## Installare via USB (debug USB attivo sul telefono)
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\debug\app-debug.apk
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\samsung\debug\app-samsung-debug.apk
 ```
 
 ## Dove modificare
