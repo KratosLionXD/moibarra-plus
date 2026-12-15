@@ -20,6 +20,8 @@ class Store(context: Context) {
         otp = prefs.getBoolean("otp:$pkg", false),
         ongoing = prefs.getBoolean("ongoing:$pkg", false),
         blockedWords = prefs.getString("block:$pkg", "") ?: "",
+        hideOriginal = prefs.getBoolean("hide:$pkg", false),
+        color = prefs.getInt("color:$pkg", 0),
     )
 
     fun save(pkg: String, s: AppSettings) = prefs.edit()
@@ -28,6 +30,8 @@ class Store(context: Context) {
         .putBoolean("otp:$pkg", s.otp)
         .putBoolean("ongoing:$pkg", s.ongoing)
         .putString("block:$pkg", s.blockedWords)
+        .putBoolean("hide:$pkg", s.hideOriginal)
+        .putInt("color:$pkg", s.color)
         .apply()
 
     var blockedWords: String

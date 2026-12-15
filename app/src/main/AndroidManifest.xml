@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- Solo per scaricare gli aggiornamenti da GitHub -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- Per elencare le app con un'icona nel launcher -->
     <queries>
@@ -10,7 +14,6 @@
         </intent>
     </queries>
 
-    <!-- Nessun permesso INTERNET: le notifiche non possono uscire dal telefono -->
     <application
         android:allowBackup="false"
         android:enableOnBackInvokedCallback="false"
@@ -28,6 +31,9 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <receiver
+            android:name=".InstallReceiver"
+            android:exported="false" />
         <receiver
             android:name=".CopyReceiver"
             android:exported="false" />

@@ -6,6 +6,7 @@ import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
@@ -67,6 +68,7 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(root)
+        if (savedInstanceState == null) Updater.check(this)
     }
 
     override fun onSaveInstanceState(outState: Bundle) {
@@ -226,6 +228,29 @@ class MainActivity : Activity() {
         })
     }
 
+    private fun colorPicker(pkg: String, current: Int): LinearLayout {
+        val card = card().apply { setPadding(dp(16), dp(16), dp(16), dp(16)) }
+        val auto = AppColor.of(this, pkg)
+        var line = LinearLayout(this)
+        (listOf(0) + AppColor.choices).forEachIndexed { index, color ->
+            if (index % 5 == 0) {
+                line = LinearLayout(this)
+                card.add(line)
+            }
+            val swatch = label(if (color == current) "✓" else if (color == 0) "Auto" else "", 14f, Color.WHITE, bold = true)
+            swatch.gravity = Gravity.CENTER
+            swatch.background = rounded(if (color == 0) auto.takeIf { it != 0 } ?: Ui.RAISED else color, 24)
+            swatch.setOnClickListener {
+                update(pkg) { it.copy(color = color) }
+                render()
+            }
+            val cell = LinearLayout(this).apply { gravity = Gravity.CENTER }
+            cell.addView(swatch, LinearLayout.LayoutParams(dp(48), dp(48)))
+            line.addView(cell, LinearLayout.LayoutParams(0, dp(60), 1f))
+        }
+        return card
+    }
+
     private fun update(pkg: String, change: (AppSettings) -> AppSettings) {
         store.save(pkg, change(store.app(pkg)))
         BarListenerService.refresh()
@@ -256,6 +281,14 @@ class MainActivity : Activity() {
         option(what, "Codici OTP", "Codice di verifica con tasto Copia", settings.otp) { s, on -> s.copy(otp = on) }
         option(what, "Notifiche in corso", "Taxi, consegne, timer", settings.ongoing) { s, on -> s.copy(ongoing = on) }
         content.add(what, 12)
+
+        content.section("Colore")
+        content.add(colorPicker(app.pkg, settings.color), 12)
+
+        content.section("Notifica originale")
+        val original = card()
+        option(original, "Nascondi l'originale", "Non funziona con quelle fisse, come download e backup", settings.hideOriginal) { s, on -> s.copy(hideOriginal = on) }
+        content.add(original, 12)
 
         content.section("Filtri")
         val filters = card()
@@ -302,6 +335,7 @@ class MainActivity : Activity() {
         val info = card()
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         info.add(row("Versione $version", packageName))
+        info.add(row("Cerca aggiornamenti") { Updater.check(this, manual = true) })
         content.add(info, 12)
     }
 

@@ -10,6 +10,9 @@ class BarListenerService : NotificationListenerService() {
     companion object {
         private var connected: BarListenerService? = null
 
+        // Originali tolti da noi: la loro rimozione non deve togliere la copia
+        private val hidden = mutableSetOf<String>()
+
         // Chiamata dalla schermata quando cambi un'impostazione
         fun refresh() {
             connected?.sync()
@@ -35,8 +38,10 @@ class BarListenerService : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification) = handle(sbn)
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification) {
-        if (sbn.packageName != packageName) LiveUpdate.cancel(this, sbn.key)
+    override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
+        if (sbn.packageName == packageName) return
+        if (reason == REASON_LISTENER_CANCEL && hidden.remove(sbn.key)) return
+        LiveUpdate.cancel(this, sbn.key)
     }
 
     private fun handle(sbn: StatusBarNotification) {
@@ -65,9 +70,22 @@ class BarListenerService : NotificationListenerService() {
         store.addLog(sbn.packageName, source.title, decision.reason)
         if (!decision.show) return LiveUpdate.cancel(this, sbn.key)
 
+        // Le notifiche fisse (download, backup) Android non permette di toglierle
+        val hide = settings.hideOriginal && sbn.isClearable
+        val appName = runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
+        }.getOrNull()
+
         LiveUpdate.post(
             this, sbn.key, source.title, source.text, decision.percent,
             open = n.contentIntent, largeIcon = n.getLargeIcon(), code = decision.code,
+            smallIcon = n.smallIcon, appName = appName,
+            actions = n.actions?.toList().orEmpty(), hidden = hide,
+            color = settings.color.takeIf { it != 0 } ?: AppColor.of(this, sbn.packageName),
         )
+        if (hide) {
+            hidden.add(sbn.key)
+            cancelNotification(sbn.key)
+        }
     }
 }

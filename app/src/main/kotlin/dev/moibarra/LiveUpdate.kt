@@ -23,6 +23,11 @@ object LiveUpdate {
         open: PendingIntent? = null,
         largeIcon: Icon? = null,
         code: String? = null,
+        smallIcon: Icon? = null,
+        appName: String? = null,
+        actions: List<Notification.Action> = emptyList(),
+        hidden: Boolean = false,
+        color: Int = 0,
     ): Notification {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
@@ -44,8 +49,12 @@ object LiveUpdate {
             putString("android.ongoingActivityNoti.nowbarSecondaryInfo", text.ifBlank { short })
         }
 
+        if (color != 0) extras.putInt("android.ongoingActivityNoti.chipBgColor", color)
+
         val builder = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_bar)
+            .setSmallIcon(smallIcon ?: Icon.createWithResource(context, R.drawable.ic_bar))
+            .setSubText(appName)
+            .setColor(color)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -78,6 +87,11 @@ object LiveUpdate {
             )
             builder.setTimeoutAfter(3 * 60_000L)
         }
+
+        // Android mostra al massimo 3 tasti
+        actions.take(if (code != null) 2 else 3).forEach { builder.addAction(it) }
+        // Senza l'originale nessuno ci avvisa quando è superata: scade da sola
+        if (hidden && code == null) builder.setTimeoutAfter(10 * 60_000L)
 
         val notification = builder.build()
         samsungFlag(notification)

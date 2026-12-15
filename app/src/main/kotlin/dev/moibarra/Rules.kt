@@ -9,6 +9,8 @@ data class AppSettings(
     val otp: Boolean = false,
     val ongoing: Boolean = false,
     val blockedWords: String = "",
+    val hideOriginal: Boolean = false,
+    val color: Int = 0, // 0 = colore preso dall'icona dell'app
 )
 
 data class Source(

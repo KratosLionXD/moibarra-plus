@@ -8,13 +8,13 @@ Copia le notifiche delle app che scegli in una Live Update di Android 16 (Now Ba
 
 ## Compilare
 ```powershell
-.\gradlew.bat testStandardDebugUnitTest assembleDebug
+.\gradlew.bat testStandardDebugUnitTest assembleRelease
 ```
-APK in `app\build\outputs\apk\samsung\debug\` e `...\standard\debug\`
+APK in `app\build\outputs\apk\samsung\release\` e `...\standard\release\`
 
 ## Installare via USB (debug USB attivo sul telefono)
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\samsung\debug\app-samsung-debug.apk
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" install -r app\build\outputs\apk\samsung\release\app-samsung-release.apk
 ```
 
 ## Dove modificare
@@ -33,3 +33,7 @@ Per un falso positivo: guarda il "Registro decisioni", aggiungi il caso in `Rule
 1. Nell'app tutti e tre i segni devono essere ✅.
 2. Su alcune versioni di One UI 8 serve: Opzioni sviluppatore → "Live notifications for all apps".
 3. Impostazioni → Schermata di blocco → Now Bar attiva.
+
+## Pubblicare un aggiornamento
+Alza `versionCode` e `versionName`, compila, poi crea una release `vX.Y` con i due APK (nomi che finiscono in `-samsung.apk` e `-standard.apk`). L'app la trova da sola.
+La firma è `%USERPROFILE%\.android\debug.keystore`: fanne una copia, senza quella gli aggiornamenti non si installano.
