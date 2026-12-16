@@ -142,6 +142,13 @@ object LiveUpdate {
             if (timer == null) {
                 builder.addExtras(Bundle().apply {
                     putString("android.ongoingActivityNoti.chipExpandedText", short)
+                    // Pillola disegnata da noi: One UI non può sostituire l'icona
+                    if (appIcon != null) {
+                        val chip = RemoteViews(context.packageName, R.layout.chip)
+                        chip.setImageViewIcon(R.id.icon, appIcon)
+                        chip.setTextViewText(R.id.text, short)
+                        putParcelable("android.ongoingActivityNoti.chipExpandedView", chip)
+                    }
                 })
             }
         }
