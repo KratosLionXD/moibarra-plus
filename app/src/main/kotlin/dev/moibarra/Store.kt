@@ -81,6 +81,10 @@ class Store(context: Context) {
             .apply()
     }
 
+    var sourceChipIcon: Boolean
+        get() = prefs.getBoolean("sourceChipIcon", true)
+        set(value) = prefs.edit().putBoolean("sourceChipIcon", value).apply()
+
     var keepAlive: Boolean
         get() = prefs.getBoolean("keepAlive", false)
         set(value) = prefs.edit().putBoolean("keepAlive", value).apply()

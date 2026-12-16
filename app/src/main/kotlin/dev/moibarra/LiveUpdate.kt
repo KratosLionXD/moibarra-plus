@@ -53,10 +53,13 @@ object LiveUpdate {
         // Foto del contatto con l'icona dell'app nell'angolo, oppure solo l'icona dell'app
         val picture = appPackage?.let { AppIcon.badged(context, it, largeIcon) } ?: largeIcon
 
+        // Solo variante Samsung: senza "Live Update" One UI legge la nostra icona per la pillola
+        val classic = context.packageName == "com.kakao.taxi" && Store(context).sourceChipIcon
+
         val short = code ?: shortText ?: percent?.let { "$it%" } ?: title.take(12)
         val extras = Bundle().apply {
             // equivale a setRequestPromotedOngoing(true)
-            putBoolean("android.requestPromotedOngoing", true)
+            putBoolean("android.requestPromotedOngoing", !classic)
             // campi proprietari Samsung per chip e Now Bar
             putInt("android.ongoingActivityNoti.style", 1)
             putString("android.ongoingActivityNoti.primaryInfo", heading)
@@ -127,6 +130,19 @@ object LiveUpdate {
                         .addProgressSegment(Notification.ProgressStyle.Segment(100))
                         .setProgress(percent)
                 )
+            }
+        }
+
+        if (classic) {
+            // Un formato a righe non può diventare Live Update: la barra di avanzamento resta quella semplice
+            val lines = Notification.InboxStyle()
+            full.split("\n").forEach { lines.addLine(it) }
+            builder.setStyle(lines)
+            if (percent != null) builder.setProgress(100, percent, false)
+            if (timer == null) {
+                builder.addExtras(Bundle().apply {
+                    putString("android.ongoingActivityNoti.chipExpandedText", short)
+                })
             }
         }
 

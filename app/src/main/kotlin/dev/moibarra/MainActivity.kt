@@ -429,6 +429,12 @@ class MainActivity : Activity() {
             KeepAliveService.apply(this)
             if (on) askBattery()
         }))
+        if (packageName == "com.kakao.taxi") {
+            general.add(row("Icona dell'app nella pillola", "Se la Now Bar sparisce, spegnilo", end = toggle(store.sourceChipIcon) { on ->
+                store.sourceChipIcon = on
+                BarListenerService.refresh()
+            }))
+        }
         content.add(general, 12)
 
         content.section("Salvataggio")
