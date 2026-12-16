@@ -2,6 +2,8 @@ package dev.moibarra
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.os.Bundle
+import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -79,13 +81,30 @@ class BarListenerService : NotificationListenerService() {
         LiveUpdate.post(
             this, sbn.key, source.title, source.text, decision.percent,
             open = n.contentIntent, largeIcon = n.getLargeIcon(), code = decision.code,
-            smallIcon = n.smallIcon, appName = appName,
+            smallIcon = n.smallIcon, appName = appName, appPackage = sbn.packageName,
             actions = n.actions?.toList().orEmpty(), hidden = hide,
             color = settings.color.takeIf { it != 0 } ?: AppColor.of(this, sbn.packageName),
+            full = fullText(extras, source.text),
+            timer = n.`when`.takeIf { extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) },
+            countDown = extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
         )
         if (hide) {
             hidden.add(sbn.key)
             cancelNotification(sbn.key)
         }
+    }
+
+    // Chat con più messaggi o elenco di righe: si riportano come nella notifica originale
+    private fun fullText(extras: Bundle, fallback: String): String {
+        val messages = extras.getParcelableArray(Notification.EXTRA_MESSAGES, Parcelable::class.java)
+        val lines = if (messages != null && messages.size > 1) {
+            Notification.MessagingStyle.Message.getMessagesFromBundleArray(messages).takeLast(5).map {
+                val sender = it.senderPerson?.name
+                if (sender == null) "${it.text}" else "$sender: ${it.text}"
+            }
+        } else {
+            extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES)?.map { it.toString() }.orEmpty().takeLast(5)
+        }
+        return lines.joinToString("\n").ifBlank { fallback }
     }
 }

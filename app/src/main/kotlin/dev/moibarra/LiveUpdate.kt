@@ -9,6 +9,8 @@ import android.content.Intent
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import android.widget.RemoteViews
 
 // Costruisce la notifica "Live Update" di Android 16 con in più i dati per la Now Bar Samsung.
 object LiveUpdate {
@@ -25,9 +27,14 @@ object LiveUpdate {
         code: String? = null,
         smallIcon: Icon? = null,
         appName: String? = null,
+        appPackage: String? = null,
         actions: List<Notification.Action> = emptyList(),
         hidden: Boolean = false,
         color: Int = 0,
+        full: String = text,
+        // Timer e cronometro: l'istante di riferimento dell'originale, e se conta alla rovescia
+        timer: Long? = null,
+        countDown: Boolean = false,
     ): Notification {
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
@@ -37,19 +44,34 @@ object LiveUpdate {
             }
         )
 
+        // Nella Now Bar si deve capire subito di che app si tratta
+        val heading = if (appName == null || title.startsWith(appName)) title else "$appName · $title"
+        val appIcon = appPackage?.let { AppIcon.of(context, it) }
+
         val short = code ?: percent?.let { "$it%" } ?: title.take(12)
         val extras = Bundle().apply {
             // equivale a setRequestPromotedOngoing(true)
             putBoolean("android.requestPromotedOngoing", true)
             // campi proprietari Samsung per chip e Now Bar
             putInt("android.ongoingActivityNoti.style", 1)
-            putString("android.ongoingActivityNoti.primaryInfo", title)
-            putString("android.ongoingActivityNoti.secondaryInfo", text)
-            putString("android.ongoingActivityNoti.nowbarPrimaryInfo", title)
+            putString("android.ongoingActivityNoti.primaryInfo", heading)
+            putString("android.ongoingActivityNoti.secondaryInfo", full)
+            putString("android.ongoingActivityNoti.nowbarPrimaryInfo", heading)
+            if (appIcon != null) {
+                putParcelable("android.ongoingActivityNoti.chipIcon", appIcon)
+                putParcelable("android.ongoingActivityNoti.nowbarIcon", appIcon)
+            }
+            if (percent != null) {
+                putInt("android.ongoingActivityNoti.progress", percent)
+                putInt("android.ongoingActivityNoti.progressMax", 100)
+            }
             putString("android.ongoingActivityNoti.nowbarSecondaryInfo", text.ifBlank { short })
         }
 
-        if (color != 0) extras.putInt("android.ongoingActivityNoti.chipBgColor", color)
+        if (color != 0) {
+            extras.putInt("android.ongoingActivityNoti.chipBgColor", color)
+            extras.putInt("android.ongoingActivityNoti.bgColor", color)
+        }
 
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(smallIcon ?: Icon.createWithResource(context, R.drawable.ic_bar))
@@ -60,13 +82,37 @@ object LiveUpdate {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            .setLargeIcon(largeIcon)
+            // Foto del contatto con l'icona dell'app nell'angolo, oppure solo l'icona dell'app
+            .setLargeIcon(appPackage?.let { AppIcon.badged(context, it, largeIcon) } ?: largeIcon)
             .setCategory(Notification.CATEGORY_NAVIGATION)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addExtras(extras)
 
+        if (percent == null) builder.setStyle(Notification.BigTextStyle().bigText(full))
+
+        if (timer != null) {
+            builder.setWhen(timer)
+                .setShowWhen(true)
+                .setUsesChronometer(true)
+                .setChronometerCountDown(countDown)
+            val view = RemoteViews(context.packageName, R.layout.chrono).apply {
+                // Chronometer conta dall'accensione del telefono, la notifica in orario normale
+                val base = SystemClock.elapsedRealtime() + (timer - System.currentTimeMillis())
+                setChronometer(R.id.chrono, base, null, true)
+                setChronometerCountDown(R.id.chrono, countDown)
+            }
+            // 2 = al posto della seconda riga
+            builder.addExtras(Bundle().apply {
+                putParcelable("android.ongoingActivityNoti.chronometerRemoteView", view)
+                putString("android.ongoingActivityNoti.chronometerRemoteViewTag", "chrono")
+                putInt("android.ongoingActivityNoti.chronometerRemoteViewPosition", 2)
+                putInt("android.ongoingActivityNoti.nowbarChronometerPosition", 2)
+            })
+        }
+
         if (Build.VERSION.SDK_INT >= 36) {
-            builder.setShortCriticalText(short)
+            // Con il timer il chip deve mostrare il tempo, non un testo fisso
+            if (timer == null) builder.setShortCriticalText(short)
             if (percent != null) {
                 builder.setStyle(
                     Notification.ProgressStyle()
@@ -88,8 +134,18 @@ object LiveUpdate {
             builder.setTimeoutAfter(3 * 60_000L)
         }
 
-        // Android mostra al massimo 3 tasti
-        actions.take(if (code != null) 2 else 3).forEach { builder.addAction(it) }
+        // Android mostra al massimo 3 tasti. I suggerimenti automatici non sono tasti dell'app.
+        val original = actions.filterNot { it.isContextual }.take(if (code != null) 2 else 3)
+        original.forEachIndexed { index, action ->
+            builder.addAction(ReplyActivity.wrap(context, "$tag#$index", heading, action))
+        }
+        // Senza questi campi la card di One UI non disegna nessun tasto (1 = tasti con scritta)
+        if (code != null || original.isNotEmpty()) {
+            builder.addExtras(Bundle().apply {
+                putInt("android.ongoingActivityNoti.actionType", 1)
+                putInt("android.ongoingActivityNoti.actionPrimarySet", 0)
+            })
+        }
         // Senza l'originale nessuno ci avvisa quando è superata: scade da sola
         if (hidden && code == null) builder.setTimeoutAfter(10 * 60_000L)
 

@@ -209,6 +209,7 @@ class MainActivity : Activity() {
                         "barra".takeIf { settings.progress },
                         "OTP".takeIf { settings.otp },
                         "in corso".takeIf { settings.ongoing },
+                        "normali".takeIf { settings.normal },
                     ).joinToString(" · ")
                     val switch = toggle(settings.enabled) { on -> update(app.pkg) { it.copy(enabled = on) } }
                     list.add(row(app.name, summary, app.icon, switch) {
@@ -280,6 +281,7 @@ class MainActivity : Activity() {
         option(what, "Barra di avanzamento", "Download, caricamenti, backup", settings.progress) { s, on -> s.copy(progress = on) }
         option(what, "Codici OTP", "Codice di verifica con tasto Copia", settings.otp) { s, on -> s.copy(otp = on) }
         option(what, "Notifiche in corso", "Taxi, consegne, timer", settings.ongoing) { s, on -> s.copy(ongoing = on) }
+        option(what, "Notifiche normali", "Meteo, messaggi, avvisi", settings.normal) { s, on -> s.copy(normal = on) }
         content.add(what, 12)
 
         content.section("Colore")

@@ -19,6 +19,7 @@ class Store(context: Context) {
         progress = prefs.getBoolean("progress:$pkg", true),
         otp = prefs.getBoolean("otp:$pkg", false),
         ongoing = prefs.getBoolean("ongoing:$pkg", false),
+        normal = prefs.getBoolean("normal:$pkg", false),
         blockedWords = prefs.getString("block:$pkg", "") ?: "",
         hideOriginal = prefs.getBoolean("hide:$pkg", false),
         color = prefs.getInt("color:$pkg", 0),
@@ -29,6 +30,7 @@ class Store(context: Context) {
         .putBoolean("progress:$pkg", s.progress)
         .putBoolean("otp:$pkg", s.otp)
         .putBoolean("ongoing:$pkg", s.ongoing)
+        .putBoolean("normal:$pkg", s.normal)
         .putString("block:$pkg", s.blockedWords)
         .putBoolean("hide:$pkg", s.hideOriginal)
         .putInt("color:$pkg", s.color)

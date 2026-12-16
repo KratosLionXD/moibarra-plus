@@ -11,6 +11,7 @@ data class AppSettings(
     val blockedWords: String = "",
     val hideOriginal: Boolean = false,
     val color: Int = 0, // 0 = colore preso dall'icona dell'app
+    val normal: Boolean = false,
 )
 
 data class Source(
@@ -75,5 +76,7 @@ fun decide(source: Source, settings: AppSettings, globalBlocked: String = ""): D
         }
     }
     if (settings.ongoing && source.ongoing) return Decision(true, "notifica in corso")
+    // Meteo, messaggi, avvisi: tutto quello che non rientra nei casi sopra
+    if (settings.normal && !source.ongoing) return Decision(true, "notifica normale")
     return skip("niente da mostrare")
 }
