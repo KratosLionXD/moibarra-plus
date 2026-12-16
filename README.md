@@ -1,14 +1,20 @@
 # MoiBarra+
 
-App Android che inoltra le notifiche delle app selezionate alla **Now Bar** e alla barra di stato come Live Update di Android 16. Pensata per i Samsung Galaxy con One UI, con regole configurabili app per app per ridurre i falsi positivi.
+**Live Update per le notifiche Android, ottimizzate per la Now Bar di Samsung One UI.**
+
+MoiBarra+ è un servizio di inoltro delle notifiche: intercetta quelle delle applicazioni abilitate, le classifica secondo regole configurabili e pubblica le più rilevanti come Live Update di Android 16, visibili nella barra di stato, nella Now Bar e sulla schermata di blocco.
+
+L'obiettivo è la precisione: ogni applicazione ha una configurazione indipendente e ogni decisione è tracciata in un registro consultabile, così da individuare e correggere i falsi positivi.
 
 ## Funzionalità
-- **Selezione per app:** nessuna notifica viene elaborata finché l'app non è abilitata.
-- **Tipi di contenuto:** barre di avanzamento, codici OTP (con copia automatica), consegne, meteo, navigazione, notifiche persistenti e standard.
-- **Aspetto:** colore per app, icona di origine, scelta dei campi titolo e testo, durata della card.
-- **Comportamento:** tasti della notifica originale, rimozione facoltativa dell'originale, contenuto nascosto a schermo bloccato.
-- **Filtri:** parole bloccate o richieste, canali di notifica, registro eventi con il motivo di ogni decisione.
-- **Manutenzione:** aggiornamento dall'app, esportazione e importazione della configurazione.
+| Area | Dettaglio |
+|---|---|
+| Classificazione | Avanzamento, codici OTP, consegne e trasporti, meteo, navigazione, notifiche persistenti e standard |
+| Personalizzazione | Colore, icona di origine, campi titolo e testo, durata della card |
+| Interazione | Azioni della notifica originale, copia dei codici OTP, rimozione facoltativa dell'originale |
+| Privacy | Contenuto nascosto a schermo bloccato; vengono elaborate solo le app abilitate |
+| Filtri | Parole bloccate o richieste, esclusione per canale di notifica |
+| Manutenzione | Aggiornamento integrato, esportazione e importazione della configurazione, registro eventi |
 
 ## Requisiti
 Android 16 o superiore.
