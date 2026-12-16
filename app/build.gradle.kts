@@ -11,8 +11,8 @@ android {
         // Le Live Update esistono da Android 16. -PminSdk=33 serve solo a provare la grafica su emulatore
         minSdk = (project.findProperty("minSdk") as String?)?.toInt() ?: 36
         targetSdk = 36
-        versionCode = 16
-        versionName = "0.16"
+        versionCode = 17
+        versionName = "0.17"
     }
 
     // Stessa firma delle versioni precedenti, così si aggiorna senza disinstallare

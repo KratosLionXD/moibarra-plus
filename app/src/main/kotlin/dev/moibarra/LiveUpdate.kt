@@ -172,8 +172,6 @@ object LiveUpdate {
             builder.addAction(
                 Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_bar), "Copia $code", copy).build()
             )
-            // Toccando la card si copia e basta, invece di aprire l'app
-            builder.setContentIntent(copy)
             builder.setTimeoutAfter(3 * 60_000L)
         }
 

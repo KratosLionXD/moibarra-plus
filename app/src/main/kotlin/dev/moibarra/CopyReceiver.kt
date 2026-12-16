@@ -9,7 +9,7 @@ import android.content.Intent
 import android.os.PersistableBundle
 import android.widget.Toast
 
-// Tocco sulla card o tasto "Copia" sulle notifiche con codice OTP
+// Tasto "Copia" sulle notifiche con codice OTP
 class CopyReceiver : BroadcastReceiver() {
     companion object {
         fun copy(context: Context, code: String) {
