@@ -11,6 +11,8 @@ import android.graphics.drawable.Icon
 // Icona a colori dell'app di origine, da sola o come bollino sulla foto
 object AppIcon {
     private const val SIZE = 144
+    private val resources = HashMap<String, Icon>()
+    private val bitmaps = HashMap<String, Icon>()
 
     private fun drawable(context: Context, pkg: String): Drawable? =
         runCatching { context.packageManager.getApplicationIcon(pkg) }.getOrNull()
@@ -22,17 +24,18 @@ object AppIcon {
     }
 
     // Come LiveBridge: l'icona presa direttamente dal pacchetto dell'app, per la pillola in alto
-    fun resource(context: Context, pkg: String): Icon? = runCatching {
+    fun resource(context: Context, pkg: String): Icon? = resources[pkg] ?: runCatching {
         val icon = context.packageManager.getApplicationInfo(pkg, 0).icon
         if (icon == 0) null else Icon.createWithResource(pkg, icon)
-    }.getOrNull()
+    }.getOrNull()?.also { resources[pkg] = it }
 
     fun of(context: Context, pkg: String): Icon? {
+        bitmaps[pkg]?.let { return it }
         val app = drawable(context, pkg) ?: return null
         return bitmap { canvas ->
             app.setBounds(0, 0, SIZE, SIZE)
             app.draw(canvas)
-        }
+        }.also { bitmaps[pkg] = it }
     }
 
     fun badged(context: Context, pkg: String, photo: Icon?): Icon? {

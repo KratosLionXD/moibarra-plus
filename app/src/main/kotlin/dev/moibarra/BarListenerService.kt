@@ -2,8 +2,10 @@ package dev.moibarra
 
 import android.app.Notification
 import android.app.NotificationManager
+import android.graphics.drawable.Icon
 import android.os.Bundle
 import android.os.Parcelable
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -24,6 +26,11 @@ class BarListenerService : NotificationListenerService() {
             usedCodes.add("$key:$code")
         }
 
+        // Copie pubblicate: cosa contengono e quando sono state disegnate
+        private class Posted(val content: Int, val progress: Int?, val at: Long)
+        private val posted = HashMap<String, Posted>()
+        private val appNames = HashMap<String, String>()
+
         // Originali tolti da noi: la loro rimozione non deve togliere la copia
         private val hidden = mutableSetOf<String>()
 
@@ -35,7 +42,6 @@ class BarListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         connected = this
-        KeepAliveService.apply(this)
         sync()
     }
 
@@ -48,6 +54,7 @@ class BarListenerService : NotificationListenerService() {
         getSystemService(NotificationManager::class.java).activeNotifications
             .filter { it.tag != null && it.tag != "test" }
             .forEach { LiveUpdate.cancel(this, it.tag) }
+        posted.clear()
         activeNotifications?.forEach(::handle)
     }
 
@@ -56,7 +63,12 @@ class BarListenerService : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification, rankingMap: RankingMap, reason: Int) {
         if (sbn.packageName == packageName) return
         if (reason == REASON_LISTENER_CANCEL && hidden.remove(sbn.key)) return
-        LiveUpdate.cancel(this, sbn.key)
+        drop(sbn.key)
+    }
+
+    // Si chiama il sistema solo se una copia c'è davvero
+    private fun drop(key: String) {
+        if (posted.remove(key) != null) LiveUpdate.cancel(this, key)
     }
 
     private fun handle(sbn: StatusBarNotification) {
@@ -64,7 +76,7 @@ class BarListenerService : NotificationListenerService() {
         val store = Store(this)
         val settings = store.app(sbn.packageName)
         // Le app non scelte non vengono né lette né registrate
-        if (!store.enabled || !settings.enabled) return LiveUpdate.cancel(this, sbn.key)
+        if (!store.enabled || !settings.enabled) return drop(sbn.key)
 
         val n = sbn.notification
         val extras = n.extras
@@ -89,14 +101,19 @@ class BarListenerService : NotificationListenerService() {
 
         val decision = decide(source, settings, store.blockedWords)
         store.addLog(sbn.packageName, source.title, decision.reason)
-        if (!decision.show) return LiveUpdate.cancel(this, sbn.key)
+        if (!decision.show) return drop(sbn.key)
         if ("${sbn.key}:${decision.code}" in usedCodes) return
 
+        // Condizioni non riconosciute: resta l'immagine della notifica originale
+        val glyph = decision.sky?.let { Icon.createWithResource(this, skyIcon(it)) }
+            ?: n.getLargeIcon().takeIf { decision.reason.startsWith("meteo") }
+        val weather = decision.reason.startsWith("meteo")
+
         // Le notifiche fisse (download, backup) Android non permette di toglierle
-        val hide = settings.hideOriginal && sbn.isClearable
-        val appName = runCatching {
+        val hide = settings.hideOriginal && sbn.isClearable && !decision.reason.startsWith("meteo")
+        val appName = appNames[sbn.packageName] ?: runCatching {
             packageManager.getApplicationLabel(packageManager.getApplicationInfo(sbn.packageName, 0)).toString()
-        }.getOrNull()
+        }.getOrNull()?.also { appNames[sbn.packageName] = it }
 
         if (settings.autoCopy && decision.code != null && decision.code != lastCopied) {
             lastCopied = decision.code
@@ -115,20 +132,50 @@ class BarListenerService : NotificationListenerService() {
             else -> source.text
         }
 
-        LiveUpdate.post(
+        val full = if (settings.textFrom == 0) fullText(extras, source.text) else text
+        val timer = n.`when`.takeIf { extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) }
+
+        // Ridisegnare è il lavoro più costoso: si salta se non cambia niente.
+        // Durante un download, a percentuale ferma, al massimo una volta al secondo.
+        val buttons = n.actions?.map { "${it.title}${it.actionIntent.hashCode()}" }
+        val content = listOf(
+            title, text, full, decision.percent, decision.short, decision.code, decision.sky,
+            timer, settings, buttons, n.contentIntent,
+        ).hashCode()
+        val last = posted[sbn.key]
+        val now = SystemClock.elapsedRealtime()
+        val unchanged = last != null &&
+            ((last.content == content && now - last.at < 30_000) ||
+                (decision.percent != null && last.progress == decision.percent && now - last.at < 1_000))
+
+        if (!unchanged) LiveUpdate.post(
             this, sbn.key, title, text, decision.percent, shortText = decision.short,
+            // Il meteo resta finché c'è la notifica originale
+            minutes = if (weather) 0 else settings.minutes, glyph = glyph,
+            hideOnLock = settings.hideOnLock,
             open = n.contentIntent, largeIcon = n.getLargeIcon(), code = decision.code,
             smallIcon = n.smallIcon, appName = appName, appPackage = sbn.packageName,
             actions = n.actions?.toList().orEmpty(), hidden = hide,
             color = settings.color.takeIf { it != 0 } ?: AppColor.of(this, sbn.packageName),
-            full = if (settings.textFrom == 0) fullText(extras, source.text) else text,
-            timer = n.`when`.takeIf { extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) },
+            full = full, timer = timer,
             countDown = extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
         )
+        if (!unchanged) posted[sbn.key] = Posted(content, decision.percent, now)
         if (hide) {
             hidden.add(sbn.key)
             cancelNotification(sbn.key)
         }
+    }
+
+    private fun skyIcon(sky: Sky) = when (sky) {
+        Sky.STORM -> R.drawable.w_storm
+        Sky.SNOW -> R.drawable.w_snow
+        Sky.RAIN -> R.drawable.w_rain
+        Sky.FOG -> R.drawable.w_fog
+        Sky.PARTLY -> R.drawable.w_partly
+        Sky.CLOUDY -> R.drawable.w_cloudy
+        Sky.SUN -> R.drawable.w_sun
+        Sky.NIGHT -> R.drawable.w_night
     }
 
     // Chat con più messaggi o elenco di righe: si riportano come nella notifica originale

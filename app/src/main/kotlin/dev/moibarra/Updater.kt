@@ -42,7 +42,7 @@ object Updater {
                         .setNegativeButton("Dopo", null)
                         .show()
                 } else if (manual) {
-                    toast(activity, if (result.isSuccess) "Sei già aggiornato" else "Controllo non riuscito")
+                    toast(activity, if (result.isSuccess) "Versione aggiornata" else "Verifica aggiornamenti non riuscita")
                 }
             }
         }
@@ -57,7 +57,7 @@ object Updater {
 
     private fun install(activity: Activity, url: String) {
         val context = activity.applicationContext
-        toast(context, "Scarico l'aggiornamento…")
+        toast(context, "Download dell'aggiornamento…")
         thread {
             runCatching {
                 val installer = context.packageManager.packageInstaller

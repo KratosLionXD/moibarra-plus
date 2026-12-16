@@ -45,6 +45,9 @@ class Store(context: Context) {
             titleFrom = prefs.getInt(key("titlefrom"), 0),
             textFrom = prefs.getInt(key("textfrom"), 0),
             autoCopy = flag("autocopy"),
+            minutes = prefs.getInt(key("minutes"), 0),
+            hideOnLock = flag("hidelock"),
+            weather = flag("weather"),
         )
     }
 
@@ -64,6 +67,9 @@ class Store(context: Context) {
         .putInt("titlefrom:$pkg", s.titleFrom)
         .putInt("textfrom:$pkg", s.textFrom)
         .putBoolean("autocopy:$pkg", s.autoCopy)
+        .putInt("minutes:$pkg", s.minutes)
+        .putBoolean("hidelock:$pkg", s.hideOnLock)
+        .putBoolean("weather:$pkg", s.weather)
         .apply()
 
     // Tipi di notifica visti finora per un'app: id e nome
@@ -84,10 +90,6 @@ class Store(context: Context) {
     var sourceChipIcon: Boolean
         get() = prefs.getBoolean("sourceChipIcon", true)
         set(value) = prefs.edit().putBoolean("sourceChipIcon", value).apply()
-
-    var keepAlive: Boolean
-        get() = prefs.getBoolean("keepAlive", false)
-        set(value) = prefs.edit().putBoolean("keepAlive", value).apply()
 
     // Copia di tutte le impostazioni, senza il registro delle notifiche
     fun export(): String {

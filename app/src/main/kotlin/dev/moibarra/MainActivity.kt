@@ -15,10 +15,13 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
+import android.text.InputFilter
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.Gravity
 import android.view.WindowInsets
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
@@ -49,6 +52,10 @@ class MainActivity : Activity() {
     private var tab = 0
     private var search = ""
     private var selected: String? = null
+    private lateinit var frame: FrameLayout
+    private lateinit var scroll: ScrollView
+    private var listPosition = 0
+    private var animateNav = false
 
     // Tutte le app installate, comprese quelle di sistema senza icona nel menu (meteo, servizi)
     private val apps by lazy {
@@ -68,7 +75,6 @@ class MainActivity : Activity() {
         store = Store(this)
         tab = savedInstanceState?.getInt("tab") ?: 0
         selected = savedInstanceState?.getString("selected")
-        KeepAliveService.apply(this)
 
         content = column().apply { setPadding(dp(20), dp(48), dp(20), dp(32)) }
         nav = LinearLayout(this).apply {
@@ -76,7 +82,9 @@ class MainActivity : Activity() {
             setPadding(dp(6), dp(6), dp(6), dp(6))
         }
         val root = column().apply { setBackgroundColor(Ui.BACKGROUND) }
-        root.addView(ScrollView(this).apply { addView(content) }, LinearLayout.LayoutParams(-1, 0, 1f))
+        scroll = ScrollView(this).apply { addView(content) }
+        frame = FrameLayout(this).apply { addView(scroll) }
+        root.addView(frame, LinearLayout.LayoutParams(-1, 0, 1f))
         root.addView(nav, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(32), dp(4), dp(32), dp(8)) })
         root.setOnApplyWindowInsetsListener { view, insets ->
             val bars = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.ime())
@@ -96,8 +104,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (selected != null) {
-            selected = null
-            render()
+            go(tab, null)
         } else {
             @Suppress("DEPRECATION")
             super.onBackPressed()
@@ -111,6 +118,28 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, permissions: Array<out String>, results: IntArray) =
         render()
+
+    // Cambia schermata con l'animazione adatta: tra schede, apertura o chiusura di un dettaglio
+    private fun go(newTab: Int, newSelected: String?) {
+        if (newTab == tab && newSelected == selected) return
+        val kind = when {
+            newTab != tab -> Motion.Kind.TAB
+            newSelected != null -> Motion.Kind.OPEN
+            else -> Motion.Kind.CLOSE
+        }
+        val dir = if (newTab >= tab) 1 else -1
+        val from = scroll.scrollY
+        Motion.change(frame, scroll, kind, dir) {
+            tab = newTab
+            selected = newSelected
+            animateNav = kind == Motion.Kind.TAB
+            render()
+            // Tornando indietro si ritrova il punto dell'elenco dove si era
+            val to = if (kind == Motion.Kind.CLOSE) listPosition else 0
+            if (kind == Motion.Kind.OPEN) listPosition = from
+            scroll.post { scroll.scrollTo(0, to) }
+        }
+    }
 
     private fun render() {
         content.removeAllViews()
@@ -126,13 +155,13 @@ class MainActivity : Activity() {
                 setPadding(0, dp(14), 0, dp(14))
                 if (index == tab) background = rounded(Ui.RAISED, 32)
                 setOnClickListener {
-                    tab = index
-                    selected = null
-                    render()
+                    go(index, null)
                 }
             }
+            if (index == tab) Motion.select(item, animateNav)
             nav.addView(item, LinearLayout.LayoutParams(0, -2, 1f))
         }
+        animateNav = false
     }
 
     private fun hasNotifications() = getSystemService(NotificationManager::class.java).areNotificationsEnabled()
@@ -154,11 +183,11 @@ class MainActivity : Activity() {
             render()
         }
         val title = when {
-            !store.enabled -> "In pausa"
-            ready -> "MoiBarra+ è attiva"
-            else -> "Mancano dei permessi"
+            !store.enabled -> "Servizio in pausa"
+            ready -> "Servizio attivo"
+            else -> "Permessi mancanti"
         }
-        status.add(row(title, if (ready) "Tutto pronto" else "Apri Impostazioni", end = toggle))
+        status.add(row(title, if (ready) "Configurazione completata" else "Verifica in Impostazioni", end = toggle))
         content.add(status, 24)
 
         val tiles = LinearLayout(this)
@@ -169,24 +198,24 @@ class MainActivity : Activity() {
                 setPadding(dp(8), dp(22), dp(8), dp(22))
                 setOnClickListener { onClick() }
             }
+            Motion.pressable(view)
             view.add(label(title, 15f, Ui.ACCENT, bold = true).apply { gravity = Gravity.CENTER })
             view.add(label(subtitle, 12f, Ui.MUTED).apply { gravity = Gravity.CENTER }, 4)
             tiles.addView(view, LinearLayout.LayoutParams(0, -1, 1f).apply {
                 if (tiles.childCount > 0) marginStart = dp(10)
             })
         }
-        tile("Prova", "Now Bar") { test() }
-        tile("Ferma", "la prova") { LiveUpdate.cancel(this, "test") }
-        tile("App", "${apps.count { store.app(it.pkg).enabled }} attive") {
-            tab = 1
-            render()
+        tile("Test", "Now Bar") { test() }
+        tile("Interrompi", "il test") { LiveUpdate.cancel(this, "test") }
+        tile("App", "${apps.count { store.app(it.pkg).enabled }} abilitate") {
+            go(1, null)
         }
         content.add(tiles, 12)
 
-        content.section("Decisioni recenti")
+        content.section("Registro eventi")
         val log = store.log()
         val list = card()
-        if (log.isEmpty()) list.add(row("Ancora niente", "Scegli un'app e aspetta una notifica"))
+        if (log.isEmpty()) list.add(row("Nessun evento", "Abilita un'app per registrare gli eventi"))
         log.take(30).forEach { entry ->
             val app = apps.firstOrNull { it.pkg == entry.pkg }
             list.add(row(app?.name ?: entry.pkg, "${entry.time} · ${entry.reason}", app?.icon) {
@@ -214,7 +243,7 @@ class MainActivity : Activity() {
         content.add(field, 20)
         val list = card()
         val system = card()
-        system.add(row("App di sistema", "Mostra anche quelle del telefono", end = toggle(store.showSystem) {
+        system.add(row("App di sistema", "Includi i pacchetti di sistema", end = toggle(store.showSystem) {
             store.showSystem = it
             render()
         }))
@@ -236,11 +265,11 @@ class MainActivity : Activity() {
                         "normali".takeIf { settings.normal },
                         "consegne".takeIf { settings.delivery },
                         "navigazione".takeIf { settings.navigation },
+                        "meteo".takeIf { settings.weather },
                     ).joinToString(" · ")
                     val switch = toggle(settings.enabled) { on -> update(app.pkg) { it.copy(enabled = on) } }
                     list.add(row(app.name, summary, app.icon, switch) {
-                        selected = app.pkg
-                        render()
+                        go(tab, app.pkg)
                     })
                 }
         }
@@ -289,8 +318,7 @@ class MainActivity : Activity() {
         content.add(label(if (defaults) "‹ Impostazioni" else "‹ App", 18f, Ui.ACCENT).apply {
             setPadding(0, 0, dp(24), dp(12))
             setOnClickListener {
-                selected = null
-                render()
+                go(tab, null)
             }
         })
         content.add(label(name, 34f, bold = true))
@@ -301,34 +329,62 @@ class MainActivity : Activity() {
         }
 
         if (defaults) {
-            content.add(label("Valgono per le app che non hai ancora configurato", 13f, Ui.MUTED), 8)
+            content.add(label("Applicate alle app non configurate", 13f, Ui.MUTED), 8)
         } else {
             val main = card()
-            option(main, "Attiva", "Usa la Now Bar per questa app", settings.enabled) { s, on -> s.copy(enabled = on) }
+            option(main, "Abilitata", "Inoltra le notifiche alla Now Bar", settings.enabled) { s, on -> s.copy(enabled = on) }
             content.add(main, 20)
         }
 
-        content.section("Cosa mostrare")
+        content.section("Tipi di contenuto")
         val what = card()
-        option(what, "Barra di avanzamento", "Download, caricamenti, backup", settings.progress) { s, on -> s.copy(progress = on) }
-        what.add(row("Codici OTP", "Codice di verifica con tasto Copia", end = toggle(settings.otp) { on ->
+        option(what, "Barra di avanzamento", "Download, upload, backup", settings.progress) { s, on -> s.copy(progress = on) }
+        what.add(row("Codici OTP", "Rilevamento dei codici di verifica", end = toggle(settings.otp) { on ->
             update(pkg) { it.copy(otp = on) }
             // La copia automatica compare o sparisce insieme a questo interruttore
             content.post { render() }
         }))
         if (settings.otp) {
-            option(what, "Copia il codice da solo", "Appena arriva, senza toccare niente", settings.autoCopy) { s, on -> s.copy(autoCopy = on) }
+            option(what, "Copia automatica del codice", "Copia negli appunti alla ricezione", settings.autoCopy) { s, on -> s.copy(autoCopy = on) }
         }
-        option(what, "Consegne e corse", "Stato dell'ordine e minuti di attesa", settings.delivery) { s, on -> s.copy(delivery = on) }
-        option(what, "Navigazione", "Indicazioni e distanza di Maps e Waze", settings.navigation) { s, on -> s.copy(navigation = on) }
-        option(what, "Notifiche in corso", "Timer e altri avvisi fissi", settings.ongoing) { s, on -> s.copy(ongoing = on) }
-        option(what, "Notifiche normali", "Meteo, messaggi, avvisi", settings.normal) { s, on -> s.copy(normal = on) }
+        option(what, "Consegne e trasporti", "Stato dell'ordine e tempo stimato", settings.delivery) { s, on -> s.copy(delivery = on) }
+        option(what, "Meteo", "Temperatura e condizioni nella barra di stato", settings.weather) { s, on -> s.copy(weather = on) }
+        option(what, "Navigazione", "Indicazioni e distanza da Maps e Waze", settings.navigation) { s, on -> s.copy(navigation = on) }
+        option(what, "Notifiche persistenti", "Timer e attività in corso", settings.ongoing) { s, on -> s.copy(ongoing = on) }
+        option(what, "Notifiche standard", "Messaggi, meteo, avvisi", settings.normal) { s, on -> s.copy(normal = on) }
         content.add(what, 12)
+
+        content.section("Durata")
+        val times = listOf(0, 1, 3, 5, 10, 30)
+        fun name(minutes: Int) = when (minutes) {
+            0 -> "Automatica"
+            1 -> "1 minuto"
+            else -> "$minutes minuti"
+        }
+        val custom = settings.minutes !in times
+        val names = times.map { name(it) } + if (custom) "Personalizzata (${name(settings.minutes)})" else "Personalizzata"
+        val current = if (custom) times.size else times.indexOf(settings.minutes)
+        val duration = card()
+        duration.add(row("Durata della card", name(settings.minutes)) {
+            AlertDialog.Builder(this)
+                .setTitle("Durata della card")
+                .setSingleChoiceItems(names.toTypedArray(), current) { dialog, which ->
+                    dialog.dismiss()
+                    if (which == times.size) {
+                        editMinutes(pkg, settings.minutes)
+                    } else {
+                        update(pkg) { it.copy(minutes = times[which]) }
+                        render()
+                    }
+                }
+                .show()
+        })
+        content.add(duration, 12)
 
         content.section("Titolo e testo")
         val labels = card()
         val titles = listOf("Titolo della notifica", "Nome dell'app", "Testo della notifica")
-        val texts = listOf("Testo della notifica", "Titolo della notifica", "Niente")
+        val texts = listOf("Testo della notifica", "Titolo della notifica", "Nessuno")
         fun choice(title: String, options: List<String>, current: Int, change: (AppSettings, Int) -> AppSettings) {
             labels.add(row(title, options.getOrElse(current) { options[0] }) {
                 AlertDialog.Builder(this)
@@ -341,8 +397,8 @@ class MainActivity : Activity() {
                     .show()
             })
         }
-        choice("Come titolo", titles, settings.titleFrom) { s, i -> s.copy(titleFrom = i) }
-        choice("Come testo", texts, settings.textFrom) { s, i -> s.copy(textFrom = i) }
+        choice("Campo titolo", titles, settings.titleFrom) { s, i -> s.copy(titleFrom = i) }
+        choice("Campo testo", texts, settings.textFrom) { s, i -> s.copy(textFrom = i) }
         content.add(labels, 12)
 
         if (!defaults) {
@@ -352,15 +408,20 @@ class MainActivity : Activity() {
 
         content.section("Notifica originale")
         val original = card()
-        option(original, "Nascondi l'originale", "Non funziona con quelle fisse, come download e backup", settings.hideOriginal) { s, on -> s.copy(hideOriginal = on) }
+        option(original, "Nascondi l'originale", "Non applicabile alle notifiche persistenti", settings.hideOriginal) { s, on -> s.copy(hideOriginal = on) }
         content.add(original, 12)
+
+        content.section("Privacy")
+        val privacy = card()
+        option(privacy, "Nascondi a schermo bloccato", "La card non compare sulla schermata di blocco", settings.hideOnLock) { s, on -> s.copy(hideOnLock = on) }
+        content.add(privacy, 12)
 
         content.section("Filtri")
         val filters = card()
         filters.add(row("Parole bloccate", settings.blockedWords.ifBlank { "Nessuna" }) {
             editWords(settings.blockedWords) { value -> update(pkg) { it.copy(blockedWords = value) } }
         })
-        filters.add(row("Mostra solo se contiene", settings.requiredWords.ifBlank { "Qualsiasi testo" }) {
+        filters.add(row("Parole richieste", settings.requiredWords.ifBlank { "Nessun vincolo" }) {
             editWords(settings.requiredWords, "Parole richieste (separate da virgola)") { value ->
                 update(pkg) { it.copy(requiredWords = value) }
             }
@@ -368,11 +429,11 @@ class MainActivity : Activity() {
         content.add(filters, 12)
 
         if (!defaults) {
-            content.section("Tipi di notifica")
+            content.section("Canali di notifica")
             val channels = card()
             val known = store.channels(pkg)
             if (known.isEmpty()) {
-                channels.add(row("Ancora nessuno", "Compaiono man mano che l'app attiva manda notifiche"))
+                channels.add(row("Nessun canale rilevato", "L'elenco si popola alla ricezione delle notifiche"))
             }
             known.entries.sortedBy { it.value.lowercase() }.forEach { (id, title) ->
                 channels.add(row(title, end = toggle(id !in settings.blockedChannels) { on ->
@@ -391,7 +452,7 @@ class MainActivity : Activity() {
         content.section("Permessi")
         val permissions = card()
         fun permission(title: String, ok: Boolean, onClick: () -> Unit) {
-            val mark = label(if (ok) "Concesso" else "Manca", 13f, if (ok) Ui.ACCENT else Ui.WARNING)
+            val mark = label(if (ok) "Concesso" else "Mancante", 13f, if (ok) Ui.ACCENT else Ui.WARNING)
             permissions.add(row(title, end = mark, onClick = onClick))
         }
         permission("Notifiche", hasNotifications()) {
@@ -401,7 +462,12 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
         permission("Live Update", hasPromotion()) { openPromotionSettings() }
-        permissions.add(row("Impostazioni limitate", "Se l'accesso è grigio: ⋮ → Consenti impostazioni limitate") {
+        // Senza risparmio energetico One UI non chiude l'app in background
+        permissions.add(row(
+            "Batteria senza restrizioni", "Consigliato per non interrompere il servizio",
+            end = label(if (unrestricted()) "Concesso" else "Consigliato", 13f, if (unrestricted()) Ui.ACCENT else Ui.WARNING),
+        ) { openBattery() })
+        permissions.add(row("Impostazioni limitate", "Accesso disattivato: ⋮ → Consenti impostazioni limitate") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
         content.add(permissions, 12)
@@ -412,7 +478,7 @@ class MainActivity : Activity() {
             store.blockedWords = it
             BarListenerService.refresh()
         } })
-        filters.add(row("Svuota il registro") {
+        filters.add(row("Cancella registro eventi") {
             store.clearLog()
             render()
         })
@@ -420,33 +486,27 @@ class MainActivity : Activity() {
 
         content.section("App")
         val general = card()
-        general.add(row("Impostazioni predefinite", "Per le app non ancora configurate") {
-            selected = Store.DEFAULTS
-            render()
+        general.add(row("Impostazioni predefinite", "Valori per le app non configurate") {
+            go(tab, Store.DEFAULTS)
         })
-        general.add(row("Protezione in background", "Notifica fissa silenziosa che tiene viva l'app", end = toggle(store.keepAlive) { on ->
-            store.keepAlive = on
-            KeepAliveService.apply(this)
-            if (on) askBattery()
-        }))
         if (packageName == "com.kakao.taxi") {
-            general.add(row("Icona dell'app nella pillola", "Se la Now Bar sparisce, spegnilo", end = toggle(store.sourceChipIcon) { on ->
+            general.add(row("Icona di origine nella barra di stato", "Disattivare se la Now Bar non compare", end = toggle(store.sourceChipIcon) { on ->
                 store.sourceChipIcon = on
                 BarListenerService.refresh()
             }))
         }
         content.add(general, 12)
 
-        content.section("Salvataggio")
+        content.section("Backup")
         val backup = card()
-        backup.add(row("Salva le impostazioni", "In un file sul telefono") {
+        backup.add(row("Esporta configurazione", "File JSON") {
             val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/json")
                 .putExtra(Intent.EXTRA_TITLE, "moibarra-impostazioni.json")
             @Suppress("DEPRECATION")
             startActivityForResult(intent, SAVE)
         })
-        backup.add(row("Ripristina da file", "Sostituisce le impostazioni attuali") {
+        backup.add(row("Importa configurazione", "Sovrascrive la configurazione attuale") {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
             @Suppress("DEPRECATION")
             startActivityForResult(intent, LOAD)
@@ -461,14 +521,14 @@ class MainActivity : Activity() {
         content.add(info, 12)
     }
 
-    // Chiede di escludere l'app dal risparmio batteria, se non lo è già
-    private fun askBattery() {
-        if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
-        runCatching {
-            startActivity(
-                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
-            )
-        }
+    private fun unrestricted() =
+        getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)
+
+    // Se non è concesso lo chiede, altrimenti apre la scheda dell'app
+    private fun openBattery() {
+        val action = if (unrestricted()) Settings.ACTION_APPLICATION_DETAILS_SETTINGS
+        else Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+        runCatching { startActivity(Intent(action, Uri.parse("package:$packageName"))) }
     }
 
     @Deprecated("Deprecated in Java")
@@ -478,12 +538,11 @@ class MainActivity : Activity() {
         val done = runCatching {
             if (requestCode == SAVE) {
                 contentResolver.openOutputStream(uri, "wt")!!.use { it.write(store.export().toByteArray()) }
-                "Impostazioni salvate"
+                "Configurazione esportata"
             } else {
                 store.restore(contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })
                 BarListenerService.refresh()
-                KeepAliveService.apply(this)
-                "Impostazioni ripristinate"
+                "Configurazione importata"
             }
         }.getOrDefault("File non valido o non accessibile")
         Toast.makeText(this, done, Toast.LENGTH_LONG).show()
@@ -507,6 +566,25 @@ class MainActivity : Activity() {
         thumbTintList = ColorStateList(states, intArrayOf(Ui.ACCENT, Ui.MUTED))
         trackTintList = ColorStateList(states, intArrayOf(Ui.ACCENT, Ui.MUTED))
         setOnCheckedChangeListener { _, on -> onChange(on) }
+    }
+
+    private fun editMinutes(pkg: String, current: Int) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(InputFilter.LengthFilter(4))
+            hint = "Minuti"
+            if (current > 0) setText(current.toString())
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Durata in minuti")
+            .setView(input)
+            .setPositiveButton("Salva") { _, _ ->
+                // Vuoto o zero: si torna alla durata automatica
+                update(pkg) { it.copy(minutes = input.text.toString().toIntOrNull() ?: 0) }
+                render()
+            }
+            .setNegativeButton("Annulla", null)
+            .show()
     }
 
     private fun editWords(
@@ -534,14 +612,14 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
             return
         }
-        val notification = LiveUpdate.post(this, "test", "Prova MoiBarra+", "Consegna simulata", 40)
+        val notification = LiveUpdate.post(this, "test", "Test MoiBarra+", "Consegna simulata", 40)
         val promotable = Build.VERSION.SDK_INT >= 36 && notification.hasPromotableCharacteristics()
         AlertDialog.Builder(this)
             .setMessage(
                 "Notifica valida: $promotable\n" +
                     "Permesso Live Update: ${hasPromotion()}\n" +
                     "Pacchetto: $packageName\n\n" +
-                    "Blocca lo schermo e guarda la Now Bar."
+                    "Bloccare lo schermo per verificare la Now Bar."
             )
             .setPositiveButton("OK", null)
             .show()

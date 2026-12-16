@@ -19,6 +19,9 @@ data class AppSettings(
     val titleFrom: Int = 0, // 0 = titolo, 1 = nome app, 2 = testo
     val textFrom: Int = 0, // 0 = testo, 1 = titolo, 2 = niente
     val autoCopy: Boolean = false,
+    val minutes: Int = 0, // durata della card; 0 = automatica
+    val hideOnLock: Boolean = false,
+    val weather: Boolean = false,
 )
 
 data class Source(
@@ -40,8 +43,30 @@ data class Decision(
     val reason: String,
     val percent: Int? = null,
     val code: String? = null,
-    val short: String? = null, // testo del chip: distanza o minuti
+    val short: String? = null, // testo del chip: distanza, minuti o gradi
+    val sky: Sky? = null, // condizioni del meteo, per l'icona
 )
+
+enum class Sky { STORM, SNOW, RAIN, FOG, PARTLY, CLOUDY, SUN, NIGHT }
+
+private val degrees = Regex("""(?<![\d.,])([-−]?\d{1,3})\s?°""")
+
+// Dalla più significativa: "pioggia e nuvole" deve dare pioggia
+private val skies = listOf(
+    Sky.STORM to "temporal|thunder|storm",
+    Sky.SNOW to "neve|nevic|nevos|snow|sleet",
+    Sky.RAIN to "piogg|piov|rovesc|acquazzon|rain|shower|drizzle",
+    Sky.FOG to "nebbi|foschia|fog|mist|haze",
+    Sky.PARTLY to "parzialmente|poco nuvoloso|variabile|partly|mostly sunny",
+    Sky.CLOUDY to "nuvol|coperto|cloud|overcast",
+    Sky.NIGHT to "notte serena|clear night",
+    Sky.SUN to "sereno|soleggiato|\\bsole\\b|clear|sunny",
+).map { (sky, pattern) -> sky to Regex(pattern, RegexOption.IGNORE_CASE) }
+
+fun findDegrees(content: String): String? =
+    degrees.find(content)?.let { it.groupValues[1].replace('−', '-') + "°" }
+
+fun findSky(content: String): Sky? = skies.firstOrNull { it.second.containsMatchIn(content) }?.first
 
 private fun regex(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
 
@@ -80,25 +105,31 @@ fun words(list: String): List<String> = list.split(",", "\n").map { it.trim() }.
 fun decide(source: Source, settings: AppSettings, globalBlocked: String = ""): Decision {
     fun skip(reason: String) = Decision(false, reason)
 
-    if (!settings.enabled) return skip("app disattivata")
+    if (!settings.enabled) return skip("app disabilitata")
     if (source.groupSummary) return skip("riepilogo di gruppo")
-    if (source.media) return skip("player multimediale (ha già la Now Bar)")
-    if (source.call) return skip("chiamata (la gestisce il sistema)")
-    if (source.title.isBlank()) return skip("senza titolo")
-
+    if (source.media) return skip("notifica multimediale (gestita dal sistema)")
+    if (source.call) return skip("chiamata (gestita dal sistema)")
     val content = "${source.title}\n${source.text}"
+    // Il meteo può non avere un titolo: bastano i gradi
+    val temperature = if (settings.weather) findDegrees(content) else null
+    if (source.title.isBlank() && temperature == null) return skip("titolo assente")
+
     (words(globalBlocked) + words(settings.blockedWords))
         .firstOrNull { content.contains(it, ignoreCase = true) }
         ?.let { return skip("parola bloccata: $it") }
 
-    if (source.channel in settings.blockedChannels) return skip("tipo di notifica escluso")
+    if (source.channel in settings.blockedChannels) return skip("canale escluso")
     val required = words(settings.requiredWords)
     if (required.isNotEmpty() && required.none { content.contains(it, ignoreCase = true) }) {
-        return skip("manca la parola richiesta")
+        return skip("parola richiesta assente")
     }
 
     if (settings.otp) {
         findCode(content)?.let { return Decision(true, "codice OTP", code = it) }
+    }
+
+    if (temperature != null) {
+        return Decision(true, "meteo $temperature", short = temperature, sky = findSky(content))
     }
 
     if (settings.navigation && source.navigation) {
@@ -110,7 +141,7 @@ fun decide(source: Source, settings: AppSettings, globalBlocked: String = ""): D
         val stage = deliveryStages.firstOrNull { it.second.containsMatchIn(content) }?.first
         val eta = minutes.find(content)?.let { "${it.groupValues[1]} min" }
         if (stage == 100) return skip("consegna completata")
-        if (stage != null || eta != null) return Decision(true, "consegna o corsa", stage, short = eta)
+        if (stage != null || eta != null) return Decision(true, "consegna o trasporto", stage, short = eta)
     }
 
     // Una notifica con barra segue solo l'opzione "barra": il backup non rientra da "in corso"
@@ -121,8 +152,8 @@ fun decide(source: Source, settings: AppSettings, globalBlocked: String = ""): D
             return if (percent >= 100) skip("avanzamento completato") else Decision(true, "barra $percent%", percent)
         }
     }
-    if (settings.ongoing && source.ongoing) return Decision(true, "notifica in corso")
+    if (settings.ongoing && source.ongoing) return Decision(true, "notifica persistente")
     // Meteo, messaggi, avvisi: tutto quello che non rientra nei casi sopra
-    if (settings.normal && !source.ongoing) return Decision(true, "notifica normale")
-    return skip("niente da mostrare")
+    if (settings.normal && !source.ongoing) return Decision(true, "notifica standard")
+    return skip("nessun contenuto compatibile")
 }

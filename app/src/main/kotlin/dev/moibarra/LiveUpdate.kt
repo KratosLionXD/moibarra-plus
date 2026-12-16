@@ -16,6 +16,7 @@ import android.widget.RemoteViews
 // Costruisce la notifica "Live Update" di Android 16 con in più i dati per la Now Bar Samsung.
 object LiveUpdate {
     private const val CHANNEL = "live"
+    private var channelReady = false
 
     fun post(
         context: Context,
@@ -37,21 +38,28 @@ object LiveUpdate {
         timer: Long? = null,
         countDown: Boolean = false,
         shortText: String? = null,
+        minutes: Int = 0,
+        hideOnLock: Boolean = false,
+        // Icona che prende il posto di quella dell'app, per esempio le condizioni del meteo
+        glyph: Icon? = null,
     ): Notification {
         val background = neverBlack(color)
         val manager = context.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Now Bar", NotificationManager.IMPORTANCE_DEFAULT).apply {
-                setSound(null, null)
-                enableVibration(false)
-            }
-        )
+        if (!channelReady) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL, "Now Bar", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                    setSound(null, null)
+                    enableVibration(false)
+                }
+            )
+            channelReady = true
+        }
 
         // Nella Now Bar si deve capire subito di che app si tratta
         val heading = if (appName == null || title.startsWith(appName)) title else "$appName · $title"
-        val appIcon = appPackage?.let { AppIcon.of(context, it) }
+        val appIcon = glyph ?: appPackage?.let { AppIcon.of(context, it) }
         // Foto del contatto con l'icona dell'app nell'angolo, oppure solo l'icona dell'app
-        val picture = appPackage?.let { AppIcon.badged(context, it, largeIcon) } ?: largeIcon
+        val picture = glyph ?: appPackage?.let { AppIcon.badged(context, it, largeIcon) } ?: largeIcon
 
         // Solo variante Samsung: senza "Live Update" One UI legge la nostra icona per la pillola
         val classic = context.packageName == "com.kakao.taxi" && Store(context).sourceChipIcon
@@ -84,7 +92,7 @@ object LiveUpdate {
         val builder = Notification.Builder(context, CHANNEL)
             // Quando One UI tratta la copia come Live Update usa questa al posto di chipIcon
             .setSmallIcon(
-                appPackage?.let { AppIcon.resource(context, it) }
+                glyph ?: appPackage?.let { AppIcon.resource(context, it) }
                     ?: appIcon ?: smallIcon ?: Icon.createWithResource(context, R.drawable.ic_bar)
             )
             .setSubText(appName)
@@ -181,6 +189,23 @@ object LiveUpdate {
         }
         // Senza l'originale nessuno ci avvisa quando è superata: scade da sola
         if (hidden && code == null) builder.setTimeoutAfter(10 * 60_000L)
+
+        // Come LiveBridge: la notifica non compare proprio sulla schermata di blocco
+        if (hideOnLock) builder.setVisibility(Notification.VISIBILITY_SECRET)
+
+        // Con un codice OTP, pillola e Now Bar mostrano il codice e non il titolo o il messaggio
+        if (code != null) {
+            builder.setContentTitle(code)
+            builder.addExtras(Bundle().apply {
+                putString("android.ongoingActivityNoti.primaryInfo", code)
+                putString("android.ongoingActivityNoti.nowbarPrimaryInfo", code)
+                putString("android.ongoingActivityNoti.nowbarSecondaryInfo", appName ?: title)
+                putString("android.ongoingActivityNoti.chipExpandedText", code)
+            })
+        }
+
+        // La durata scelta per l'app prevale su quelle automatiche; riparte a ogni aggiornamento
+        if (minutes > 0) builder.setTimeoutAfter(minutes * 60_000L)
 
         val notification = builder.build()
         samsungFlag(notification)

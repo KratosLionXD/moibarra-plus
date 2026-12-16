@@ -6,9 +6,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
-    <!-- Protezione in background (facoltativa) -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <!-- Per chiedere la batteria senza restrizioni -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- Serve a elencare anche le app di sistema -->
@@ -60,14 +58,6 @@
             android:taskAffinity=""
             android:theme="@android:style/Theme.DeviceDefault.Dialog"
             android:windowSoftInputMode="stateVisible|adjustResize" />
-        <service
-            android:name=".KeepAliveService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Tiene attiva la lettura delle notifiche scelte" />
-        </service>
         <service
             android:name=".SwitchTileService"
             android:exported="true"
