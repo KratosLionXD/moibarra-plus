@@ -12,6 +12,10 @@ import android.service.notification.StatusBarNotification
 import android.widget.Toast
 
 private val MAPS = setOf("com.google.android.apps.maps", "com.waze")
+private val WEATHER = setOf(
+    "com.google.android.googlequicksearchbox", "com.sec.android.daemonapp",
+    "com.accuweather.android", "com.weather.Weather",
+)
 
 class BarListenerService : NotificationListenerService() {
 
@@ -100,6 +104,7 @@ class BarListenerService : NotificationListenerService() {
             call = n.category == Notification.CATEGORY_CALL,
             channel = n.channelId.orEmpty(),
             navigation = n.category == Notification.CATEGORY_NAVIGATION || sbn.packageName in MAPS,
+            weatherApp = sbn.packageName in WEATHER,
         )
 
         val decision = decide(source, settings, store.blockedWords)

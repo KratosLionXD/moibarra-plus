@@ -35,6 +35,8 @@ class RulesTest {
     }
 
     @Test fun nonSonoOtp() {
+        assertNull(findCode("Memorie 16GB DDR4, Fino a 3200MHz, CL16, 288-pin DIMM"))
+        assertNull(findCode("Run Claude Code with our new model, a big step up from October's far older 1017 version"))
         assertNull(findCode("Usa il codice sconto 2025"))
         assertNull(findCode("Ci vediamo alle 18:30, porta 1500 €"))
         assertNull(findCode("Il codice non è arrivato, chiamami al +393331234567"))

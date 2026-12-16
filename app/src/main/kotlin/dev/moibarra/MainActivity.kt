@@ -260,12 +260,6 @@ class MainActivity : Activity() {
             checklist(title, Ui.ACCENT, extra)
         }
 
-        val summary = card()
-        summary.add(row("App", "${apps.count { store.app(it.pkg).enabled }} abilitate", end = label("›", 22f, Ui.ACCENT)) {
-            go(1, null)
-        })
-        content.add(summary, 12)
-
         content.section("Registro eventi")
         val log = store.log()
         val list = card()

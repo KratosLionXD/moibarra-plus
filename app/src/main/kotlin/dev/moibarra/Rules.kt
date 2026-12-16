@@ -36,6 +36,7 @@ data class Source(
     val call: Boolean = false,
     val channel: String = "",
     val navigation: Boolean = false,
+    val weatherApp: Boolean = false,
 )
 
 data class Decision(
@@ -81,22 +82,28 @@ private val deliveryStages = listOf(
 private val minutes = regex("""\b(\d{1,3})\s*(min|minuti|minutes|mins)\b""")
 private val distance = regex("""(?<![\d.,])(\d+([.,]\d+)?)\s?(km|m|mi|ft)\b""")
 
+// Non valgono le parole attaccate ad altro, come "288-pin"
 private val otpKeyword = Regex(
-    """\b(otp|codice|code|verifica|verification|passcode|pin|one[- ]time)\b""",
+    """(?<![\p{L}\d-])(otp|codice|code|verifica|verification|passcode|pin|one[- ]time)(?![\p{L}\d-])""",
     RegexOption.IGNORE_CASE,
 )
 private val notOtp = Regex(
     """codice (sconto|promo|promozionale|fiscale)|discount code|promo code|coupon|tracking|tracciamento""",
     RegexOption.IGNORE_CASE,
 )
-// 4-8 cifre, oppure 123-456. Niente importi, orari, date o numeri di telefono
-private val otpNumber = Regex("""(?<![\d€$+.,:/-])(\d{3}[- ]\d{3}|\d{4,8})(?![\d%]|[.,:/-]\d| ?€)""")
+// 4-8 cifre, oppure 123-456. Niente importi, orari, date, numeri di telefono o misure ("3200MHz")
+private val otpNumber = Regex("""(?<![\p{L}\d€$+.,:/-])(\d{3}[- ]\d{3}|\d{4,8})(?![\p{L}\d%]|[.,:/-]\d| ?€)""")
+
+// Il numero deve stare vicino alla parola chiave: "codice: 123456" oppure "123456 è il tuo codice"
+private const val AFTER = 50
+private const val BEFORE = 30
 
 fun findCode(content: String): String? {
-    val keyword = otpKeyword.find(content) ?: return null
     if (notOtp.containsMatchIn(content)) return null
+    val keywords = otpKeyword.findAll(content).map { it.range }.toList()
     val numbers = otpNumber.findAll(content).toList()
-    val match = numbers.firstOrNull { it.range.first > keyword.range.first } ?: numbers.firstOrNull()
+    val match = numbers.firstOrNull { n -> keywords.any { n.range.first - it.last - 1 in 0..AFTER } }
+        ?: numbers.firstOrNull { n -> keywords.any { it.first - n.range.last - 1 in 0..BEFORE } }
     return match?.value?.filter { it.isDigit() }
 }
 
@@ -111,7 +118,9 @@ fun decide(source: Source, settings: AppSettings, globalBlocked: String = ""): D
     if (source.call) return skip("chiamata (gestita dal sistema)")
     val content = "${source.title}\n${source.text}"
     // Il meteo può non avere un titolo: bastano i gradi
-    val temperature = if (settings.weather) findDegrees(content) else null
+    // Per le app del meteo note vale anche con l'interruttore spento, se si riconoscono le condizioni
+    val isWeather = settings.weather || (source.weatherApp && findSky(content) != null)
+    val temperature = if (isWeather) findDegrees(content) else null
     if (source.title.isBlank() && temperature == null) return skip("titolo assente")
 
     (words(globalBlocked) + words(settings.blockedWords))
