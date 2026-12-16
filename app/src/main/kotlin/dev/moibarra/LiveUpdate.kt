@@ -47,6 +47,8 @@ object LiveUpdate {
         // Nella Now Bar si deve capire subito di che app si tratta
         val heading = if (appName == null || title.startsWith(appName)) title else "$appName · $title"
         val appIcon = appPackage?.let { AppIcon.of(context, it) }
+        // Foto del contatto con l'icona dell'app nell'angolo, oppure solo l'icona dell'app
+        val picture = appPackage?.let { AppIcon.badged(context, it, largeIcon) } ?: largeIcon
 
         val short = code ?: percent?.let { "$it%" } ?: title.take(12)
         val extras = Bundle().apply {
@@ -61,6 +63,8 @@ object LiveUpdate {
                 putParcelable("android.ongoingActivityNoti.chipIcon", appIcon)
                 putParcelable("android.ongoingActivityNoti.nowbarIcon", appIcon)
             }
+            // L'immagine a destra nella card aperta
+            if (picture != null) putParcelable("android.ongoingActivityNoti.secondIcon", picture)
             if (percent != null) {
                 putInt("android.ongoingActivityNoti.progress", percent)
                 putInt("android.ongoingActivityNoti.progressMax", 100)
@@ -74,7 +78,8 @@ object LiveUpdate {
         }
 
         val builder = Notification.Builder(context, CHANNEL)
-            .setSmallIcon(smallIcon ?: Icon.createWithResource(context, R.drawable.ic_bar))
+            // Quando One UI tratta la copia come Live Update usa questa al posto di chipIcon
+            .setSmallIcon(appIcon ?: smallIcon ?: Icon.createWithResource(context, R.drawable.ic_bar))
             .setSubText(appName)
             .setColor(color)
             .setContentTitle(title)
@@ -82,8 +87,7 @@ object LiveUpdate {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(open)
-            // Foto del contatto con l'icona dell'app nell'angolo, oppure solo l'icona dell'app
-            .setLargeIcon(appPackage?.let { AppIcon.badged(context, it, largeIcon) } ?: largeIcon)
+            .setLargeIcon(picture)
             .setCategory(Notification.CATEGORY_NAVIGATION)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
             .addExtras(extras)
