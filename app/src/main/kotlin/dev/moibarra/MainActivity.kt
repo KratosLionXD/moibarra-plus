@@ -5,6 +5,7 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.NotificationManager
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Drawable
@@ -29,7 +30,10 @@ import dev.moibarra.Ui.rounded
 import dev.moibarra.Ui.row
 import dev.moibarra.Ui.section
 
-private class App(val pkg: String, val name: String, val icon: Drawable)
+private class App(val pkg: String, val name: String, val system: Boolean, loadIcon: () -> Drawable) {
+    // L'icona si legge solo quando serve: con centinaia di app l'elenco resta rapido
+    val icon by lazy(loadIcon)
+}
 
 class MainActivity : Activity() {
     private lateinit var store: Store
@@ -39,12 +43,16 @@ class MainActivity : Activity() {
     private var search = ""
     private var selected: String? = null
 
+    // Tutte le app installate, comprese quelle di sistema senza icona nel menu (meteo, servizi)
     private val apps by lazy {
-        val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        packageManager.queryIntentActivities(launcher, 0)
-            .filter { it.activityInfo.packageName != packageName }
-            .distinctBy { it.activityInfo.packageName }
-            .map { App(it.activityInfo.packageName, it.loadLabel(packageManager).toString(), it.loadIcon(packageManager)) }
+        packageManager.getInstalledApplications(0)
+            .filter { it.packageName != packageName }
+            .map {
+                App(
+                    it.packageName, it.loadLabel(packageManager).toString(),
+                    it.flags and ApplicationInfo.FLAG_SYSTEM != 0,
+                ) { it.loadIcon(packageManager) }
+            }
             .sortedBy { it.name.lowercase() }
     }
 
@@ -197,11 +205,19 @@ class MainActivity : Activity() {
         }
         content.add(field, 20)
         val list = card()
+        val system = card()
+        system.add(row("App di sistema", "Mostra anche quelle del telefono", end = toggle(store.showSystem) {
+            store.showSystem = it
+            render()
+        }))
+        content.add(system, 12)
         content.add(list, 12)
 
         fun fill() {
             list.removeAllViews()
-            apps.filter { it.name.contains(search, ignoreCase = true) }
+            // Quelle già attive restano visibili anche se sono di sistema
+            apps.filter { store.showSystem || !it.system || store.app(it.pkg).enabled }
+                .filter { it.name.contains(search, ignoreCase = true) }
                 .sortedBy { !store.app(it.pkg).enabled }
                 .forEach { app ->
                     val settings = store.app(app.pkg)

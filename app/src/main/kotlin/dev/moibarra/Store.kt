@@ -14,6 +14,10 @@ class Store(context: Context) {
         get() = prefs.getBoolean("enabled", true)
         set(value) = prefs.edit().putBoolean("enabled", value).apply()
 
+    var showSystem: Boolean
+        get() = prefs.getBoolean("showSystem", false)
+        set(value) = prefs.edit().putBoolean("showSystem", value).apply()
+
     fun app(pkg: String) = AppSettings(
         enabled = prefs.getBoolean("on:$pkg", false),
         progress = prefs.getBoolean("progress:$pkg", true),
