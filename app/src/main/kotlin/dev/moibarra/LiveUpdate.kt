@@ -42,6 +42,8 @@ object LiveUpdate {
         hideOnLock: Boolean = false,
         // Icona che prende il posto di quella dell'app, per esempio le condizioni del meteo
         glyph: Icon? = null,
+        // Appena copiato da solo: per qualche secondo lo dice al posto del codice
+        copied: Boolean = false,
     ): Notification {
         val background = neverBlack(color)
         val manager = context.getSystemService(NotificationManager::class.java)
@@ -64,7 +66,7 @@ object LiveUpdate {
         // Solo variante Samsung: senza "Live Update" One UI legge la nostra icona per la pillola
         val classic = context.packageName == "com.kakao.taxi" && Store(context).sourceChipIcon
 
-        val short = code ?: shortText ?: percent?.let { "$it%" } ?: title.take(12)
+        val short = if (copied) "Copiato" else code ?: shortText ?: percent?.let { "$it%" } ?: title.take(12)
         val extras = Bundle().apply {
             // equivale a setRequestPromotedOngoing(true)
             putBoolean("android.requestPromotedOngoing", !classic)
@@ -199,8 +201,8 @@ object LiveUpdate {
             builder.addExtras(Bundle().apply {
                 putString("android.ongoingActivityNoti.primaryInfo", code)
                 putString("android.ongoingActivityNoti.nowbarPrimaryInfo", code)
-                putString("android.ongoingActivityNoti.nowbarSecondaryInfo", appName ?: title)
-                putString("android.ongoingActivityNoti.chipExpandedText", code)
+                putString("android.ongoingActivityNoti.nowbarSecondaryInfo", if (copied) "Copiato" else appName ?: title)
+                putString("android.ongoingActivityNoti.chipExpandedText", short)
             })
         }
 

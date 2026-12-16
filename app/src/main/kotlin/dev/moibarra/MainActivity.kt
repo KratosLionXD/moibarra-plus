@@ -26,6 +26,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.Toast
+import kotlin.concurrent.thread
 import dev.moibarra.Ui.add
 import dev.moibarra.Ui.card
 import dev.moibarra.Ui.column
@@ -57,9 +58,13 @@ class MainActivity : Activity() {
     private var listPosition = 0
     private var animateNav = false
 
-    // Tutte le app installate, comprese quelle di sistema senza icona nel menu (meteo, servizi)
-    private val apps by lazy {
-        packageManager.getInstalledApplications(0)
+    // Tutte le app installate, comprese quelle di sistema senza icona nel menu (meteo, servizi).
+    // Leggerle richiede tempo: si fa in un altro thread per non bloccare le animazioni.
+    private var apps = emptyList<App>()
+    private var listGeneration = 0
+
+    private fun loadApps() = thread {
+        val loaded = packageManager.getInstalledApplications(0)
             .filter { it.packageName != packageName }
             .map {
                 App(
@@ -68,6 +73,12 @@ class MainActivity : Activity() {
                 ) { it.loadIcon(packageManager) }
             }
             .sortedBy { it.name.lowercase() }
+        runOnUiThread {
+            apps = loaded
+            render()
+        }
+        // Le icone si preparano dopo, così l'elenco le trova pronte
+        loaded.sortedBy { it.system }.forEach { it.icon }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +103,7 @@ class MainActivity : Activity() {
             insets
         }
         setContentView(root)
+        loadApps()
         if (savedInstanceState == null) Updater.check(this)
     }
 
@@ -252,12 +264,16 @@ class MainActivity : Activity() {
 
         fun fill() {
             list.removeAllViews()
+            val generation = ++listGeneration
+            if (apps.isEmpty()) list.add(row("Lettura delle app…"))
             // Quelle già attive restano visibili anche se sono di sistema
-            apps.filter { store.showSystem || !it.system || store.app(it.pkg).enabled }
+            val rows = apps
                 .filter { it.name.contains(search, ignoreCase = true) }
-                .sortedBy { !store.app(it.pkg).enabled }
-                .forEach { app ->
-                    val settings = store.app(app.pkg)
+                .map { it to store.app(it.pkg) }
+                .filter { (app, settings) -> store.showSystem || !app.system || settings.enabled }
+                .sortedBy { (_, settings) -> !settings.enabled }
+            fun addRows(from: Int, to: Int) = rows.subList(from, minOf(to, rows.size))
+                .forEach { (app, settings) ->
                     val summary = if (!settings.enabled) "" else listOfNotNull(
                         "barra".takeIf { settings.progress },
                         "OTP".takeIf { settings.otp },
@@ -272,6 +288,18 @@ class MainActivity : Activity() {
                         go(tab, app.pkg)
                     })
                 }
+
+            // Subito le righe visibili (e quelle fino al punto in cui si era), il resto a pezzi
+            // dopo l'animazione
+            var done = 14 + maxOf(listPosition, scroll.scrollY) / dp(60)
+            addRows(0, done)
+            fun more() {
+                if (generation != listGeneration || done >= rows.size) return
+                addRows(done, done + 20)
+                done += 20
+                list.postDelayed({ more() }, 16)
+            }
+            list.postDelayed({ more() }, 380)
         }
         fill()
         field.addTextChangedListener(object : TextWatcher {

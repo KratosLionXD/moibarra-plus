@@ -48,10 +48,13 @@ object Motion {
         scroll.animate().cancel()
         scroll.translationX = enterFrom * width
         scroll.alpha = 0f
-        scroll.animate().translationX(0f).alpha(1f).setDuration(time).setInterpolator(easeOut).start()
-        old.animate().translationX(exitTo * width).alpha(0f).setDuration(time)
-            .setInterpolator(if (kind == Kind.TAB) easeIn else easeOut)
-            .withEndAction { frame.removeView(old) }.start()
+        // Si parte dopo il primo disegno, altrimenti il tempo di costruzione mangia l'animazione
+        scroll.post {
+            scroll.animate().translationX(0f).alpha(1f).setDuration(time).setInterpolator(easeOut).start()
+            old.animate().translationX(exitTo * width).alpha(0f).setDuration(time)
+                .setInterpolator(if (kind == Kind.TAB) easeIn else easeOut)
+                .withEndAction { frame.removeView(old) }.start()
+        }
     }
 
     // La voce scelta nella barra in basso resta un po' più grande, con un piccolo rimbalzo

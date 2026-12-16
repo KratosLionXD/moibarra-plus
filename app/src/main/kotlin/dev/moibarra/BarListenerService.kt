@@ -4,10 +4,12 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.graphics.drawable.Icon
 import android.os.Bundle
+import android.os.Handler
 import android.os.Parcelable
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.widget.Toast
 
 private val MAPS = setOf("com.google.android.apps.maps", "com.waze")
 
@@ -30,6 +32,7 @@ class BarListenerService : NotificationListenerService() {
         private class Posted(val content: Int, val progress: Int?, val at: Long)
         private val posted = HashMap<String, Posted>()
         private val appNames = HashMap<String, String>()
+        private val copiedUntil = HashMap<String, Long>()
 
         // Originali tolti da noi: la loro rimozione non deve togliere la copia
         private val hidden = mutableSetOf<String>()
@@ -118,6 +121,10 @@ class BarListenerService : NotificationListenerService() {
         if (settings.autoCopy && decision.code != null && decision.code != lastCopied) {
             lastCopied = decision.code
             CopyReceiver.copy(this, decision.code)
+            Toast.makeText(this, "Codice copiato", Toast.LENGTH_SHORT).show()
+            copiedUntil[sbn.key] = SystemClock.elapsedRealtime() + 3_000
+            // Finita la conferma, la card torna a mostrare il codice
+            Handler(mainLooper).postDelayed({ if (sbn.key in posted) handle(sbn) }, 3_100)
         }
 
         // Cosa usare come titolo e testo, a scelta per ogni app
@@ -137,10 +144,11 @@ class BarListenerService : NotificationListenerService() {
 
         // Ridisegnare è il lavoro più costoso: si salta se non cambia niente.
         // Durante un download, a percentuale ferma, al massimo una volta al secondo.
+        val copied = (copiedUntil[sbn.key] ?: 0) > SystemClock.elapsedRealtime()
         val buttons = n.actions?.map { "${it.title}${it.actionIntent.hashCode()}" }
         val content = listOf(
             title, text, full, decision.percent, decision.short, decision.code, decision.sky,
-            timer, settings, buttons, n.contentIntent,
+            timer, settings, buttons, n.contentIntent, copied,
         ).hashCode()
         val last = posted[sbn.key]
         val now = SystemClock.elapsedRealtime()
@@ -157,7 +165,7 @@ class BarListenerService : NotificationListenerService() {
             smallIcon = n.smallIcon, appName = appName, appPackage = sbn.packageName,
             actions = n.actions?.toList().orEmpty(), hidden = hide,
             color = settings.color.takeIf { it != 0 } ?: AppColor.of(this, sbn.packageName),
-            full = full, timer = timer,
+            full = full, timer = timer, copied = copied,
             countDown = extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN),
         )
         if (!unchanged) posted[sbn.key] = Posted(content, decision.percent, now)
