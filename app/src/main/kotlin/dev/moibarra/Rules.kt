@@ -12,6 +12,13 @@ data class AppSettings(
     val hideOriginal: Boolean = false,
     val color: Int = 0, // 0 = colore preso dall'icona dell'app
     val normal: Boolean = false,
+    val requiredWords: String = "", // se c'è qualcosa, passa solo chi ne contiene almeno una
+    val blockedChannels: Set<String> = emptySet(), // tipi di notifica (canali) esclusi
+    val delivery: Boolean = false,
+    val navigation: Boolean = false,
+    val titleFrom: Int = 0, // 0 = titolo, 1 = nome app, 2 = testo
+    val textFrom: Int = 0, // 0 = testo, 1 = titolo, 2 = niente
+    val autoCopy: Boolean = false,
 )
 
 data class Source(
@@ -24,9 +31,30 @@ data class Source(
     val groupSummary: Boolean = false,
     val media: Boolean = false,
     val call: Boolean = false,
+    val channel: String = "",
+    val navigation: Boolean = false,
 )
 
-data class Decision(val show: Boolean, val reason: String, val percent: Int? = null, val code: String? = null)
+data class Decision(
+    val show: Boolean,
+    val reason: String,
+    val percent: Int? = null,
+    val code: String? = null,
+    val short: String? = null, // testo del chip: distanza o minuti
+)
+
+private fun regex(pattern: String) = Regex(pattern, RegexOption.IGNORE_CASE)
+
+// Fasi di un ordine o di una corsa, dalla più avanzata
+private val deliveryStages = listOf(
+    100 to regex("""\b(consegnat[oa]|delivered)\b"""),
+    90 to regex("""quasi arrivat|sta arrivando|è arrivat[oa]|arriving now|almost there|nearby|has arrived"""),
+    70 to regex("""in consegna|out for delivery|in arrivo|on the way|on its way|ritirat[oa]|picked up|spedit[oa]|shipped|in viaggio"""),
+    40 to regex("""in preparazione|stiamo preparando|preparing|being prepared"""),
+    15 to regex("""confermat[oa]|accettat[oa]|ordine ricevuto|confirmed|accepted"""),
+)
+private val minutes = regex("""\b(\d{1,3})\s*(min|minuti|minutes|mins)\b""")
+private val distance = regex("""(?<![\d.,])(\d+([.,]\d+)?)\s?(km|m|mi|ft)\b""")
 
 private val otpKeyword = Regex(
     """\b(otp|codice|code|verifica|verification|passcode|pin|one[- ]time)\b""",
@@ -63,8 +91,26 @@ fun decide(source: Source, settings: AppSettings, globalBlocked: String = ""): D
         .firstOrNull { content.contains(it, ignoreCase = true) }
         ?.let { return skip("parola bloccata: $it") }
 
+    if (source.channel in settings.blockedChannels) return skip("tipo di notifica escluso")
+    val required = words(settings.requiredWords)
+    if (required.isNotEmpty() && required.none { content.contains(it, ignoreCase = true) }) {
+        return skip("manca la parola richiesta")
+    }
+
     if (settings.otp) {
         findCode(content)?.let { return Decision(true, "codice OTP", code = it) }
+    }
+
+    if (settings.navigation && source.navigation) {
+        return Decision(true, "navigazione", short = distance.find(content)?.value)
+    }
+
+    // Se la notifica ha già la sua barra si usa quella, non la stima
+    if (settings.delivery && source.progressMax == 0 && !source.indeterminate) {
+        val stage = deliveryStages.firstOrNull { it.second.containsMatchIn(content) }?.first
+        val eta = minutes.find(content)?.let { "${it.groupValues[1]} min" }
+        if (stage == 100) return skip("consegna completata")
+        if (stage != null || eta != null) return Decision(true, "consegna o corsa", stage, short = eta)
     }
 
     // Una notifica con barra segue solo l'opzione "barra": il backup non rientra da "in corso"

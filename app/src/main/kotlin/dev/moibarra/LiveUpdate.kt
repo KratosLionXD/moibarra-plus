@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
@@ -35,7 +37,9 @@ object LiveUpdate {
         // Timer e cronometro: l'istante di riferimento dell'originale, e se conta alla rovescia
         timer: Long? = null,
         countDown: Boolean = false,
+        shortText: String? = null,
     ): Notification {
+        val background = neverBlack(color)
         val manager = context.getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(
             NotificationChannel(CHANNEL, "Now Bar", NotificationManager.IMPORTANCE_DEFAULT).apply {
@@ -50,7 +54,7 @@ object LiveUpdate {
         // Foto del contatto con l'icona dell'app nell'angolo, oppure solo l'icona dell'app
         val picture = appPackage?.let { AppIcon.badged(context, it, largeIcon) } ?: largeIcon
 
-        val short = code ?: percent?.let { "$it%" } ?: title.take(12)
+        val short = code ?: shortText ?: percent?.let { "$it%" } ?: title.take(12)
         val extras = Bundle().apply {
             // equivale a setRequestPromotedOngoing(true)
             putBoolean("android.requestPromotedOngoing", true)
@@ -72,16 +76,28 @@ object LiveUpdate {
             putString("android.ongoingActivityNoti.nowbarSecondaryInfo", text.ifBlank { short })
         }
 
-        if (color != 0) {
-            extras.putInt("android.ongoingActivityNoti.chipBgColor", color)
-            extras.putInt("android.ongoingActivityNoti.bgColor", color)
+        // One UI aggiunge da sé l'icona dell'app che pubblica (la nostra): la pillola la disegniamo noi.
+        // Il timer resta con la grafica di sistema, altrimenti si perderebbe il tempo che scorre.
+        if (appIcon != null && timer == null) {
+            extras.putParcelable(
+                "android.ongoingActivityNoti.nowbarRemoteView",
+                RemoteViews(context.packageName, R.layout.nowbar).apply {
+                    setImageViewIcon(R.id.icon, appIcon)
+                    setTextViewText(R.id.title, heading)
+                    setTextViewText(R.id.text, text.ifBlank { short })
+                    setColorStateList(R.id.pill, "setBackgroundTintList", ColorStateList.valueOf(background))
+                },
+            )
         }
+
+        extras.putInt("android.ongoingActivityNoti.chipBgColor", background)
+        extras.putInt("android.ongoingActivityNoti.bgColor", background)
 
         val builder = Notification.Builder(context, CHANNEL)
             // Quando One UI tratta la copia come Live Update usa questa al posto di chipIcon
             .setSmallIcon(appIcon ?: smallIcon ?: Icon.createWithResource(context, R.drawable.ic_bar))
             .setSubText(appName)
-            .setColor(color)
+            .setColor(background)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -129,12 +145,14 @@ object LiveUpdate {
         if (code != null) {
             val copy = PendingIntent.getBroadcast(
                 context, tag.hashCode(),
-                Intent(context, CopyReceiver::class.java).putExtra("code", code),
+                Intent(context, CopyReceiver::class.java).putExtra("code", code).putExtra("tag", tag),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
             builder.addAction(
                 Notification.Action.Builder(Icon.createWithResource(context, R.drawable.ic_bar), "Copia $code", copy).build()
             )
+            // Toccando la card si copia e basta, invece di aprire l'app
+            builder.setContentIntent(copy)
             builder.setTimeoutAfter(3 * 60_000L)
         }
 
@@ -157,6 +175,15 @@ object LiveUpdate {
         samsungFlag(notification)
         manager.notify(tag, 1, notification)
         return notification
+    }
+
+    // Lo sfondo non è mai nero: senza colore si usa quello di MoiBarra+, i colori scuri si schiariscono
+    private fun neverBlack(color: Int): Int {
+        if (color == 0) return 0xFF00897B.toInt()
+        val hsv = FloatArray(3)
+        Color.colorToHSV(color, hsv)
+        hsv[2] = hsv[2].coerceAtLeast(0.45f)
+        return Color.HSVToColor(hsv)
     }
 
     // Campo nascosto di One UI. Sugli altri telefoni non esiste e si ignora.

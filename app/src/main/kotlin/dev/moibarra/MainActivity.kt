@@ -12,6 +12,7 @@ import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
@@ -21,6 +22,7 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
+import android.widget.Toast
 import dev.moibarra.Ui.add
 import dev.moibarra.Ui.card
 import dev.moibarra.Ui.column
@@ -36,6 +38,11 @@ private class App(val pkg: String, val name: String, val system: Boolean, loadIc
 }
 
 class MainActivity : Activity() {
+    private companion object {
+        const val SAVE = 10
+        const val LOAD = 11
+    }
+
     private lateinit var store: Store
     private lateinit var content: LinearLayout
     private lateinit var nav: LinearLayout
@@ -61,6 +68,7 @@ class MainActivity : Activity() {
         store = Store(this)
         tab = savedInstanceState?.getInt("tab") ?: 0
         selected = savedInstanceState?.getString("selected")
+        KeepAliveService.apply(this)
 
         content = column().apply { setPadding(dp(20), dp(48), dp(20), dp(32)) }
         nav = LinearLayout(this).apply {
@@ -108,8 +116,8 @@ class MainActivity : Activity() {
         content.removeAllViews()
         when (tab) {
             0 -> home()
-            1 -> apps.firstOrNull { it.pkg == selected }?.let(::appDetail) ?: appList()
-            else -> settings()
+            1 -> apps.firstOrNull { it.pkg == selected }?.let { appDetail(it.pkg, it.name) } ?: appList()
+            else -> if (selected == Store.DEFAULTS) appDetail(Store.DEFAULTS, "Predefinite") else settings()
         }
         nav.removeAllViews()
         listOf("Home", "App", "Impostazioni").forEachIndexed { index, title ->
@@ -226,6 +234,8 @@ class MainActivity : Activity() {
                         "OTP".takeIf { settings.otp },
                         "in corso".takeIf { settings.ongoing },
                         "normali".takeIf { settings.normal },
+                        "consegne".takeIf { settings.delivery },
+                        "navigazione".takeIf { settings.navigation },
                     ).joinToString(" · ")
                     val switch = toggle(settings.enabled) { on -> update(app.pkg) { it.copy(enabled = on) } }
                     list.add(row(app.name, summary, app.icon, switch) {
@@ -273,35 +283,72 @@ class MainActivity : Activity() {
         BarListenerService.refresh()
     }
 
-    private fun appDetail(app: App) {
-        content.add(label("‹ App", 18f, Ui.ACCENT).apply {
+    // pkg "*" = le impostazioni predefinite, valide per le app che non hai ancora toccato
+    private fun appDetail(pkg: String, name: String) {
+        val defaults = pkg == Store.DEFAULTS
+        content.add(label(if (defaults) "‹ Impostazioni" else "‹ App", 18f, Ui.ACCENT).apply {
             setPadding(0, 0, dp(24), dp(12))
             setOnClickListener {
                 selected = null
                 render()
             }
         })
-        content.add(label(app.name, 34f, bold = true))
-        val settings = store.app(app.pkg)
+        content.add(label(name, 34f, bold = true))
+        val settings = store.app(pkg)
 
         fun option(card: LinearLayout, title: String, hint: String, checked: Boolean, change: (AppSettings, Boolean) -> AppSettings) {
-            card.add(row(title, hint, end = toggle(checked) { on -> update(app.pkg) { change(it, on) } }))
+            card.add(row(title, hint, end = toggle(checked) { on -> update(pkg) { change(it, on) } }))
         }
 
-        val main = card()
-        option(main, "Attiva", "Usa la Now Bar per questa app", settings.enabled) { s, on -> s.copy(enabled = on) }
-        content.add(main, 20)
+        if (defaults) {
+            content.add(label("Valgono per le app che non hai ancora configurato", 13f, Ui.MUTED), 8)
+        } else {
+            val main = card()
+            option(main, "Attiva", "Usa la Now Bar per questa app", settings.enabled) { s, on -> s.copy(enabled = on) }
+            content.add(main, 20)
+        }
 
         content.section("Cosa mostrare")
         val what = card()
         option(what, "Barra di avanzamento", "Download, caricamenti, backup", settings.progress) { s, on -> s.copy(progress = on) }
-        option(what, "Codici OTP", "Codice di verifica con tasto Copia", settings.otp) { s, on -> s.copy(otp = on) }
-        option(what, "Notifiche in corso", "Taxi, consegne, timer", settings.ongoing) { s, on -> s.copy(ongoing = on) }
+        what.add(row("Codici OTP", "Codice di verifica con tasto Copia", end = toggle(settings.otp) { on ->
+            update(pkg) { it.copy(otp = on) }
+            // La copia automatica compare o sparisce insieme a questo interruttore
+            content.post { render() }
+        }))
+        if (settings.otp) {
+            option(what, "Copia il codice da solo", "Appena arriva, senza toccare niente", settings.autoCopy) { s, on -> s.copy(autoCopy = on) }
+        }
+        option(what, "Consegne e corse", "Stato dell'ordine e minuti di attesa", settings.delivery) { s, on -> s.copy(delivery = on) }
+        option(what, "Navigazione", "Indicazioni e distanza di Maps e Waze", settings.navigation) { s, on -> s.copy(navigation = on) }
+        option(what, "Notifiche in corso", "Timer e altri avvisi fissi", settings.ongoing) { s, on -> s.copy(ongoing = on) }
         option(what, "Notifiche normali", "Meteo, messaggi, avvisi", settings.normal) { s, on -> s.copy(normal = on) }
         content.add(what, 12)
 
-        content.section("Colore")
-        content.add(colorPicker(app.pkg, settings.color), 12)
+        content.section("Titolo e testo")
+        val labels = card()
+        val titles = listOf("Titolo della notifica", "Nome dell'app", "Testo della notifica")
+        val texts = listOf("Testo della notifica", "Titolo della notifica", "Niente")
+        fun choice(title: String, options: List<String>, current: Int, change: (AppSettings, Int) -> AppSettings) {
+            labels.add(row(title, options.getOrElse(current) { options[0] }) {
+                AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setSingleChoiceItems(options.toTypedArray(), current) { dialog, which ->
+                        update(pkg) { change(it, which) }
+                        dialog.dismiss()
+                        render()
+                    }
+                    .show()
+            })
+        }
+        choice("Come titolo", titles, settings.titleFrom) { s, i -> s.copy(titleFrom = i) }
+        choice("Come testo", texts, settings.textFrom) { s, i -> s.copy(textFrom = i) }
+        content.add(labels, 12)
+
+        if (!defaults) {
+            content.section("Colore")
+            content.add(colorPicker(pkg, settings.color), 12)
+        }
 
         content.section("Notifica originale")
         val original = card()
@@ -311,9 +358,31 @@ class MainActivity : Activity() {
         content.section("Filtri")
         val filters = card()
         filters.add(row("Parole bloccate", settings.blockedWords.ifBlank { "Nessuna" }) {
-            editWords(settings.blockedWords) { value -> update(app.pkg) { it.copy(blockedWords = value) } }
+            editWords(settings.blockedWords) { value -> update(pkg) { it.copy(blockedWords = value) } }
+        })
+        filters.add(row("Mostra solo se contiene", settings.requiredWords.ifBlank { "Qualsiasi testo" }) {
+            editWords(settings.requiredWords, "Parole richieste (separate da virgola)") { value ->
+                update(pkg) { it.copy(requiredWords = value) }
+            }
         })
         content.add(filters, 12)
+
+        if (!defaults) {
+            content.section("Tipi di notifica")
+            val channels = card()
+            val known = store.channels(pkg)
+            if (known.isEmpty()) {
+                channels.add(row("Ancora nessuno", "Compaiono man mano che l'app attiva manda notifiche"))
+            }
+            known.entries.sortedBy { it.value.lowercase() }.forEach { (id, title) ->
+                channels.add(row(title, end = toggle(id !in settings.blockedChannels) { on ->
+                    update(pkg) {
+                        it.copy(blockedChannels = if (on) it.blockedChannels - id else it.blockedChannels + id)
+                    }
+                }))
+            }
+            content.add(channels, 12)
+        }
     }
 
     private fun settings() {
@@ -349,12 +418,70 @@ class MainActivity : Activity() {
         })
         content.add(filters, 12)
 
+        content.section("App")
+        val general = card()
+        general.add(row("Impostazioni predefinite", "Per le app non ancora configurate") {
+            selected = Store.DEFAULTS
+            render()
+        })
+        general.add(row("Protezione in background", "Notifica fissa silenziosa che tiene viva l'app", end = toggle(store.keepAlive) { on ->
+            store.keepAlive = on
+            KeepAliveService.apply(this)
+            if (on) askBattery()
+        }))
+        content.add(general, 12)
+
+        content.section("Salvataggio")
+        val backup = card()
+        backup.add(row("Salva le impostazioni", "In un file sul telefono") {
+            val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, "moibarra-impostazioni.json")
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, SAVE)
+        })
+        backup.add(row("Ripristina da file", "Sostituisce le impostazioni attuali") {
+            val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+            @Suppress("DEPRECATION")
+            startActivityForResult(intent, LOAD)
+        })
+        content.add(backup, 12)
+
         content.section("Informazioni")
         val info = card()
         val version = packageManager.getPackageInfo(packageName, 0).versionName
         info.add(row("Versione $version", packageName))
         info.add(row("Cerca aggiornamenti") { Updater.check(this, manual = true) })
         content.add(info, 12)
+    }
+
+    // Chiede di escludere l'app dal risparmio batteria, se non lo è già
+    private fun askBattery() {
+        if (getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)) return
+        runCatching {
+            startActivity(
+                Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))
+            )
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        val done = runCatching {
+            if (requestCode == SAVE) {
+                contentResolver.openOutputStream(uri, "wt")!!.use { it.write(store.export().toByteArray()) }
+                "Impostazioni salvate"
+            } else {
+                store.restore(contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() })
+                BarListenerService.refresh()
+                KeepAliveService.apply(this)
+                "Impostazioni ripristinate"
+            }
+        }.getOrDefault("File non valido o non accessibile")
+        Toast.makeText(this, done, Toast.LENGTH_LONG).show()
+        render()
     }
 
     private fun openPromotionSettings() {
@@ -376,13 +503,17 @@ class MainActivity : Activity() {
         setOnCheckedChangeListener { _, on -> onChange(on) }
     }
 
-    private fun editWords(current: String, save: (String) -> Unit) {
+    private fun editWords(
+        current: String,
+        title: String = "Parole bloccate (separate da virgola)",
+        save: (String) -> Unit,
+    ) {
         val input = EditText(this).apply {
             setText(current)
             hint = "backup, sincronizzazione"
         }
         AlertDialog.Builder(this)
-            .setTitle("Parole bloccate (separate da virgola)")
+            .setTitle(title)
             .setView(input)
             .setPositiveButton("Salva") { _, _ ->
                 save(input.text.toString())
