@@ -11,6 +11,7 @@ import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.view.View
 import android.widget.RemoteViews
 
 // Costruisce la notifica "Live Update" di Android 16 con in più i dati per la Now Bar Samsung.
@@ -147,6 +148,10 @@ object LiveUpdate {
                         val chip = RemoteViews(context.packageName, R.layout.chip)
                         chip.setImageViewIcon(R.id.icon, appIcon)
                         chip.setTextViewText(R.id.text, short)
+                        // Senza codice, percentuale o distanza resta solo l'icona, al centro
+                        if (code == null && percent == null && shortText == null) {
+                            chip.setViewVisibility(R.id.text, View.GONE)
+                        }
                         putParcelable("android.ongoingActivityNoti.chipExpandedView", chip)
                     }
                 })
