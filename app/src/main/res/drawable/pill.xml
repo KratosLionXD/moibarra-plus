@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Sfondo arrotondato della pillola: il colore vero lo mette il codice -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android">
-    <solid android:color="#FF00897B" />
-    <corners android:radius="100dp" />
-</shape>

@@ -6,7 +6,6 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.drawable.Icon
 import android.os.Build
@@ -76,26 +75,15 @@ object LiveUpdate {
             putString("android.ongoingActivityNoti.nowbarSecondaryInfo", text.ifBlank { short })
         }
 
-        // One UI aggiunge da sé l'icona dell'app che pubblica (la nostra): la pillola la disegniamo noi.
-        // Il timer resta con la grafica di sistema, altrimenti si perderebbe il tempo che scorre.
-        if (appIcon != null && timer == null) {
-            extras.putParcelable(
-                "android.ongoingActivityNoti.nowbarRemoteView",
-                RemoteViews(context.packageName, R.layout.nowbar).apply {
-                    setImageViewIcon(R.id.icon, appIcon)
-                    setTextViewText(R.id.title, heading)
-                    setTextViewText(R.id.text, text.ifBlank { short })
-                    setColorStateList(R.id.pill, "setBackgroundTintList", ColorStateList.valueOf(background))
-                },
-            )
-        }
-
         extras.putInt("android.ongoingActivityNoti.chipBgColor", background)
         extras.putInt("android.ongoingActivityNoti.bgColor", background)
 
         val builder = Notification.Builder(context, CHANNEL)
             // Quando One UI tratta la copia come Live Update usa questa al posto di chipIcon
-            .setSmallIcon(appIcon ?: smallIcon ?: Icon.createWithResource(context, R.drawable.ic_bar))
+            .setSmallIcon(
+                appPackage?.let { AppIcon.resource(context, it) }
+                    ?: appIcon ?: smallIcon ?: Icon.createWithResource(context, R.drawable.ic_bar)
+            )
             .setSubText(appName)
             .setColor(background)
             .setContentTitle(title)

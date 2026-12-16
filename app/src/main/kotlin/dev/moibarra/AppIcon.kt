@@ -21,6 +21,12 @@ object AppIcon {
         return Icon.createWithBitmap(result)
     }
 
+    // Come LiveBridge: l'icona presa direttamente dal pacchetto dell'app, per la pillola in alto
+    fun resource(context: Context, pkg: String): Icon? = runCatching {
+        val icon = context.packageManager.getApplicationInfo(pkg, 0).icon
+        if (icon == 0) null else Icon.createWithResource(pkg, icon)
+    }.getOrNull()
+
     fun of(context: Context, pkg: String): Icon? {
         val app = drawable(context, pkg) ?: return null
         return bitmap { canvas ->
