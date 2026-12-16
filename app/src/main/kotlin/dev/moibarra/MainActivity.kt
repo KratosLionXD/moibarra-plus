@@ -2,17 +2,21 @@ package dev.moibarra
 
 import android.Manifest
 import android.app.Activity
-import android.app.AlertDialog
+import android.app.AppOpsManager
 import android.app.NotificationManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputFilter
@@ -45,6 +49,7 @@ class MainActivity : Activity() {
     private companion object {
         const val SAVE = 10
         const val LOAD = 11
+        const val GUIDE = "guida-otp"
     }
 
     private lateinit var store: Store
@@ -156,9 +161,13 @@ class MainActivity : Activity() {
     private fun render() {
         content.removeAllViews()
         when (tab) {
-            0 -> home()
+            0 -> if (selected == GUIDE) guide() else home()
             1 -> apps.firstOrNull { it.pkg == selected }?.let { appDetail(it.pkg, it.name) } ?: appList()
-            else -> if (selected == Store.DEFAULTS) appDetail(Store.DEFAULTS, "Predefinite") else settings()
+            else -> when (selected) {
+                Store.DEFAULTS -> appDetail(Store.DEFAULTS, "Predefinite")
+                GUIDE -> guide()
+                else -> settings()
+            }
         }
         nav.removeAllViews()
         listOf("Home", "App", "Impostazioni").forEachIndexed { index, title ->
@@ -184,10 +193,49 @@ class MainActivity : Activity() {
     private fun hasPromotion() = Build.VERSION.SDK_INT >= 36 &&
         getSystemService(NotificationManager::class.java).canPostPromotedNotifications()
 
+    private class Item(val title: String, val hint: String, val ok: Boolean, val open: () -> Unit)
+
+    // Senza questi l'app non funziona
+    private fun required() = listOf(
+        Item("Notifiche", "Permette di mostrare le card", hasNotifications()) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+        },
+        Item("Accesso alle notifiche", "Permette di leggere le notifiche", hasListener()) {
+            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+        },
+        Item("Live Update", "Permette di comparire nella Now Bar", hasPromotion()) { openPromotionSettings() },
+    )
+
+    // Funziona anche senza, ma conviene averli
+    private fun optional() = listOf(
+        Item("Lettura codici OTP", "Android li nasconde: serve un comando, con o senza PC", canReadCodes()) {
+            go(tab, GUIDE)
+        },
+        Item("Batteria senza restrizioni", "Evita che One UI interrompa il servizio", unrestricted()) { openBattery() },
+    )
+
+    // Il permesso dato con il comando ADB: Android non lo mostra in nessuna schermata
+    private fun canReadCodes() = runCatching {
+        getSystemService(AppOpsManager::class.java).unsafeCheckOpNoThrow(
+            "android:receive_sensitive_notifications", Process.myUid(), packageName,
+        ) == AppOpsManager.MODE_ALLOWED
+    }.getOrDefault(false)
+
+    private fun checklist(title: String, color: Int, items: List<Item>) {
+        val card = card().apply { setPadding(dp(20), dp(16), dp(20), dp(8)) }
+        card.add(label(title, 17f, color, bold = true))
+        items.forEachIndexed { index, item ->
+            card.add(row("${index + 1}. ${item.title}", item.hint, end = label("›", 22f, color)) { item.open() })
+        }
+        content.add(card, 12)
+    }
+
     private fun home() {
         content.add(label("MoiBarra+", 40f, bold = true))
 
-        val ready = hasNotifications() && hasListener() && hasPromotion()
+        val missing = required().filterNot { it.ok }
+        val extra = optional().filterNot { it.ok }
+        val ready = missing.isEmpty()
         val status = card().apply { setPadding(dp(20), dp(20), dp(20), dp(20)) }
         val toggle = toggle(store.enabled) { on ->
             store.enabled = on
@@ -199,30 +247,24 @@ class MainActivity : Activity() {
             ready -> "Servizio attivo"
             else -> "Permessi mancanti"
         }
-        status.add(row(title, if (ready) "Configurazione completata" else "Verifica in Impostazioni", end = toggle))
+        status.add(row(title, if (ready) "Configurazione completata" else "Completa le voci in rosso", end = toggle))
         content.add(status, 24)
 
-        val tiles = LinearLayout(this)
-        fun tile(title: String, subtitle: String, onClick: () -> Unit) {
-            val view = column().apply {
-                background = rounded(Ui.SURFACE)
-                gravity = Gravity.CENTER
-                setPadding(dp(8), dp(22), dp(8), dp(22))
-                setOnClickListener { onClick() }
-            }
-            Motion.pressable(view)
-            view.add(label(title, 15f, Ui.ACCENT, bold = true).apply { gravity = Gravity.CENTER })
-            view.add(label(subtitle, 12f, Ui.MUTED).apply { gravity = Gravity.CENTER }, 4)
-            tiles.addView(view, LinearLayout.LayoutParams(0, -1, 1f).apply {
-                if (tiles.childCount > 0) marginStart = dp(10)
-            })
+        if (missing.isNotEmpty()) {
+            val title = if (missing.size == 1) "1 impostazione necessaria mancante"
+            else "${missing.size} impostazioni necessarie mancanti"
+            checklist(title, Ui.ERROR, missing)
         }
-        tile("Test", "Now Bar") { test() }
-        tile("Interrompi", "il test") { LiveUpdate.cancel(this, "test") }
-        tile("App", "${apps.count { store.app(it.pkg).enabled }} abilitate") {
+        if (extra.isNotEmpty()) {
+            val title = if (extra.size == 1) "Aggiungi 1 facoltativa" else "Aggiungi ${extra.size} facoltative"
+            checklist(title, Ui.ACCENT, extra)
+        }
+
+        val summary = card()
+        summary.add(row("App", "${apps.count { store.app(it.pkg).enabled }} abilitate", end = label("›", 22f, Ui.ACCENT)) {
             go(1, null)
-        }
-        content.add(tiles, 12)
+        })
+        content.add(summary, 12)
 
         content.section("Registro eventi")
         val log = store.log()
@@ -231,11 +273,7 @@ class MainActivity : Activity() {
         log.take(30).forEach { entry ->
             val app = apps.firstOrNull { it.pkg == entry.pkg }
             list.add(row(app?.name ?: entry.pkg, "${entry.time} · ${entry.reason}", app?.icon) {
-                AlertDialog.Builder(this)
-                    .setTitle(app?.name ?: entry.pkg)
-                    .setMessage("${entry.title}\n\n${entry.reason}")
-                    .setPositiveButton("OK", null)
-                    .show()
+                Sheet.show(this, app?.name ?: entry.pkg, "${entry.title}\n\n${entry.reason}", positive = "OK")
             })
         }
         content.add(list, 12)
@@ -394,18 +432,14 @@ class MainActivity : Activity() {
         val current = if (custom) times.size else times.indexOf(settings.minutes)
         val duration = card()
         duration.add(row("Durata della card", name(settings.minutes)) {
-            AlertDialog.Builder(this)
-                .setTitle("Durata della card")
-                .setSingleChoiceItems(names.toTypedArray(), current) { dialog, which ->
-                    dialog.dismiss()
-                    if (which == times.size) {
-                        editMinutes(pkg, settings.minutes)
-                    } else {
-                        update(pkg) { it.copy(minutes = times[which]) }
-                        render()
-                    }
+            Sheet.show(this, "Durata della card", options = names, selected = current, onSelect = { which ->
+                if (which == times.size) {
+                    editMinutes(pkg, settings.minutes)
+                } else {
+                    update(pkg) { it.copy(minutes = times[which]) }
+                    render()
                 }
-                .show()
+            })
         })
         content.add(duration, 12)
 
@@ -415,14 +449,10 @@ class MainActivity : Activity() {
         val texts = listOf("Testo della notifica", "Titolo della notifica", "Nessuno")
         fun choice(title: String, options: List<String>, current: Int, change: (AppSettings, Int) -> AppSettings) {
             labels.add(row(title, options.getOrElse(current) { options[0] }) {
-                AlertDialog.Builder(this)
-                    .setTitle(title)
-                    .setSingleChoiceItems(options.toTypedArray(), current) { dialog, which ->
-                        update(pkg) { change(it, which) }
-                        dialog.dismiss()
-                        render()
-                    }
-                    .show()
+                Sheet.show(this, title, options = options, selected = current, onSelect = { which ->
+                    update(pkg) { change(it, which) }
+                    render()
+                })
             })
         }
         choice("Campo titolo", titles, settings.titleFrom) { s, i -> s.copy(titleFrom = i) }
@@ -474,30 +504,93 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun guide() {
+        content.add(label("‹ Indietro", 18f, Ui.ACCENT).apply {
+            setPadding(0, 0, dp(24), dp(12))
+            setOnClickListener { go(tab, null) }
+        })
+        content.add(label("Codici OTP", 34f, bold = true))
+        content.add(label(
+            "Da Android 15 il testo delle notifiche con un codice è nascosto alle app. " +
+                "Un solo comando lo sblocca per MoiBarra+: resta anche dopo riavvii e aggiornamenti, " +
+                "va ripetuto se disinstalli.",
+            14f, Ui.MUTED,
+        ), 8)
+        val granted = canReadCodes()
+        content.add(label(if (granted) "Stato: concesso" else "Stato: da concedere", 15f, if (granted) Ui.ACCENT else Ui.ERROR, bold = true), 12)
+
+        val command = "cmd appops set $packageName RECEIVE_SENSITIVE_NOTIFICATIONS allow"
+        fun steps(title: String, vararg lines: String): LinearLayout {
+            content.section(title)
+            val card = card().apply { setPadding(dp(20), dp(8), dp(20), dp(16)) }
+            lines.forEachIndexed { index, line -> card.add(label("${index + 1}. $line", 15f), 12) }
+            content.add(card, 12)
+            return card
+        }
+        fun button(card: LinearLayout, title: String, onClick: () -> Unit) {
+            card.add(with(Sheet) { button(title, false, onClick) }.apply { gravity = Gravity.CENTER }, 10)
+        }
+        fun copy(value: String) {
+            getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("comando", value))
+            Toast.makeText(this, "Comando copiato", Toast.LENGTH_SHORT).show()
+        }
+        fun code(card: LinearLayout, value: String) {
+            card.add(label(value, 13f, Ui.ACCENT).apply {
+                typeface = Typeface.MONOSPACE
+                background = rounded(Ui.BACKGROUND, 14)
+                setPadding(dp(14), dp(12), dp(14), dp(12))
+                setTextIsSelectable(true)
+            }, 14)
+            button(card, "Copia comando") { copy(value) }
+        }
+        fun open(action: String) {
+            runCatching { startActivity(Intent(action)) }
+                .onFailure { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+        }
+
+        val phone = steps(
+            "Senza PC",
+            "Collegati a una rete Wi-Fi.",
+            "Installa Shizuku e aShell You (Play Store o GitHub).",
+            "Informazioni sul telefono → Informazioni software → tocca 7 volte \"Numero build\".",
+            "In Opzioni sviluppatore accendi \"Debug wireless\".",
+            "In Shizuku scegli l'avvio con debug wireless: \"Associazione\", inserisci il codice dalla notifica, poi \"Avvia\".",
+            "Apri aShell You, consenti Shizuku, incolla il comando qui sotto e invia. Nessuna risposta = riuscito.",
+            "Disattiva e riattiva l'accesso alle notifiche di MoiBarra+, poi spegni \"Debug wireless\".",
+        )
+        code(phone, command)
+        button(phone, "Informazioni sul telefono") { open(Settings.ACTION_DEVICE_INFO_SETTINGS) }
+        button(phone, "Opzioni sviluppatore") { open(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
+        button(phone, "Accesso alle notifiche") { open(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
+
+        val computer = steps(
+            "Con il PC",
+            "Scarica \"SDK Platform-Tools\" da developer.android.com/tools/releases/platform-tools ed estrai la cartella.",
+            "Sul telefono attiva le Opzioni sviluppatore (tocca 7 volte \"Numero build\") e accendi \"Debug USB\".",
+            "Collega il cavo e accetta \"Consenti debug USB\". Se è bloccato, disattiva per il momento \"Blocco automatico\" in Sicurezza e privacy.",
+            "Nella cartella estratta apri il terminale (tasto destro → Apri nel terminale) ed esegui il comando qui sotto.",
+            "Disattiva e riattiva l'accesso alle notifiche di MoiBarra+, poi spegni \"Debug USB\".",
+        )
+        code(computer, ".\\adb shell $command")
+
+        content.add(label(
+            "Shizuku dà poteri elevati alle app che autorizzi: autorizza solo quelle di cui ti fidi.",
+            13f, Ui.MUTED,
+        ), 16)
+    }
+
     private fun settings() {
         content.add(label("Impostazioni", 34f, bold = true))
 
         content.section("Permessi")
         val permissions = card()
-        fun permission(title: String, ok: Boolean, onClick: () -> Unit) {
-            val mark = label(if (ok) "Concesso" else "Mancante", 13f, if (ok) Ui.ACCENT else Ui.WARNING)
-            permissions.add(row(title, end = mark, onClick = onClick))
+        fun permission(item: Item, missing: String, color: Int) {
+            val mark = label(if (item.ok) "Concesso" else missing, 13f, if (item.ok) Ui.ACCENT else color)
+            permissions.add(row(item.title, end = mark, onClick = item.open))
         }
-        permission("Notifiche", hasNotifications()) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
-        }
-        permission("Accesso alle notifiche", hasListener()) {
-            startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        }
-        permission("Live Update", hasPromotion()) { openPromotionSettings() }
-        // Senza risparmio energetico One UI non chiude l'app in background
-        permissions.add(row(
-            "Batteria senza restrizioni", "Consigliato per non interrompere il servizio",
-            end = label(if (unrestricted()) "Concesso" else "Consigliato", 13f, if (unrestricted()) Ui.ACCENT else Ui.WARNING),
-        ) { openBattery() })
-        permissions.add(row("Impostazioni limitate", "Accesso disattivato: ⋮ → Consenti impostazioni limitate") {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        })
+        required().forEach { permission(it, "Mancante", Ui.ERROR) }
+        optional().forEach { permission(it, "Facoltativo", Ui.MUTED) }
+        permissions.add(row("Guida lettura codici OTP", "Con PC e senza PC") { go(tab, GUIDE) })
         content.add(permissions, 12)
 
         content.section("Filtri")
@@ -524,6 +617,12 @@ class MainActivity : Activity() {
             }))
         }
         content.add(general, 12)
+
+        content.section("Verifica")
+        val check = card()
+        check.add(row("Invia notifica di prova", "Controlla che la Now Bar funzioni") { test() })
+        check.add(row("Rimuovi la notifica di prova") { LiveUpdate.cancel(this, "test") })
+        content.add(check, 12)
 
         content.section("Backup")
         val backup = card()
@@ -603,16 +702,11 @@ class MainActivity : Activity() {
             hint = "Minuti"
             if (current > 0) setText(current.toString())
         }
-        AlertDialog.Builder(this)
-            .setTitle("Durata in minuti")
-            .setView(input)
-            .setPositiveButton("Salva") { _, _ ->
-                // Vuoto o zero: si torna alla durata automatica
-                update(pkg) { it.copy(minutes = input.text.toString().toIntOrNull() ?: 0) }
-                render()
-            }
-            .setNegativeButton("Annulla", null)
-            .show()
+        Sheet.show(this, "Durata in minuti", field = input, positive = "Salva", negative = "Annulla") {
+            // Vuoto o zero: si torna alla durata automatica
+            update(pkg) { it.copy(minutes = input.text.toString().toIntOrNull() ?: 0) }
+            render()
+        }
     }
 
     private fun editWords(
@@ -624,15 +718,10 @@ class MainActivity : Activity() {
             setText(current)
             hint = "backup, sincronizzazione"
         }
-        AlertDialog.Builder(this)
-            .setTitle(title)
-            .setView(input)
-            .setPositiveButton("Salva") { _, _ ->
-                save(input.text.toString())
-                render()
-            }
-            .setNegativeButton("Annulla", null)
-            .show()
+        Sheet.show(this, title, field = input, positive = "Salva", negative = "Annulla") {
+            save(input.text.toString())
+            render()
+        }
     }
 
     private fun test() {
@@ -642,14 +731,13 @@ class MainActivity : Activity() {
         }
         val notification = LiveUpdate.post(this, "test", "Test MoiBarra+", "Consegna simulata", 40)
         val promotable = Build.VERSION.SDK_INT >= 36 && notification.hasPromotableCharacteristics()
-        AlertDialog.Builder(this)
-            .setMessage(
-                "Notifica valida: $promotable\n" +
-                    "Permesso Live Update: ${hasPromotion()}\n" +
-                    "Pacchetto: $packageName\n\n" +
-                    "Bloccare lo schermo per verificare la Now Bar."
-            )
-            .setPositiveButton("OK", null)
-            .show()
+        Sheet.show(
+            this, "Notifica di prova",
+            "Notifica valida: $promotable\n" +
+                "Permesso Live Update: ${hasPromotion()}\n" +
+                "Pacchetto: $packageName\n\n" +
+                "Bloccare lo schermo per verificare la Now Bar.",
+            positive = "OK",
+        )
     }
 }

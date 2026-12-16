@@ -1,7 +1,6 @@
 package dev.moibarra
 
 import android.app.Activity
-import android.app.AlertDialog
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -35,12 +34,10 @@ object Updater {
                 if (activity.isDestroyed) return@runOnUiThread
                 val update = result.getOrNull()
                 if (update != null) {
-                    AlertDialog.Builder(activity)
-                        .setTitle("Aggiornamento ${update.first}")
-                        .setMessage("È disponibile una nuova versione di MoiBarra+.")
-                        .setPositiveButton("Installa") { _, _ -> install(activity, update.second) }
-                        .setNegativeButton("Dopo", null)
-                        .show()
+                    Sheet.show(
+                        activity, "Aggiornamento ${update.first}", "È disponibile una nuova versione di MoiBarra+.",
+                        positive = "Installa", negative = "Dopo",
+                    ) { install(activity, update.second) }
                 } else if (manual) {
                     toast(activity, if (result.isSuccess) "Versione aggiornata" else "Verifica aggiornamenti non riuscita")
                 }

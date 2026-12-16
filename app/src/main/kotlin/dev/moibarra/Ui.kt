@@ -18,6 +18,7 @@ object Ui {
     const val ACCENT = 0xFF71D3C9.toInt()
     const val TEXT = 0xFFF3F6F4.toInt()
     const val MUTED = 0xFFA8AFAC.toInt()
+    const val ERROR = 0xFFFF6B6B.toInt()
     const val WARNING = 0xFFE29A9A.toInt()
 
     fun Context.dp(value: Int) = (value * resources.displayMetrics.density).toInt()
