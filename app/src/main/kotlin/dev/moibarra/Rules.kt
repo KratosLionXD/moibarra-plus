@@ -88,22 +88,40 @@ private val otpKeyword = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val notOtp = Regex(
-    """codice (sconto|promo|promozionale|fiscale)|discount code|promo code|coupon|tracking|tracciamento""",
+    """codice (sconto|promo|promozionale|fiscale|ordine|cliente|prodotto|ricevuta|transazione|riferimento|articolo|spedizione)""" +
+        """|numero (d')?ordine|order (code|number|id)|reference code|discount code|promo code|coupon|tracking|tracciamento""",
     RegexOption.IGNORE_CASE,
 )
 // 4-8 cifre, oppure 123-456. Niente importi, orari, date, numeri di telefono o misure ("3200MHz")
 private val otpNumber = Regex("""(?<![\p{L}\d€$+.,:/-])(\d{3}[- ]\d{3}|\d{4,8})(?![\p{L}\d%]|[.,:/-]\d| ?€)""")
 
-// Il numero deve stare vicino alla parola chiave: "codice: 123456" oppure "123456 è il tuo codice"
-private const val AFTER = 50
-private const val BEFORE = 30
+// Le date ("18 dic 2026") non sono codici
+private val dates = Regex(
+    """(\d{1,2}\s+)?(gen|feb|mar|apr|mag|giu|lug|ago|set|sep|ott|oct|nov|dic|dec|jan|may|jun|jul|aug)\p{L}*\.?,?\s+\d{4}""",
+    RegexOption.IGNORE_CASE,
+)
 
-fun findCode(content: String): String? {
-    if (notOtp.containsMatchIn(content)) return null
+// Il numero deve stare vicino alla parola chiave: "codice: 123456" (dopo) oppure
+// "123456 è il tuo codice" (prima, con il verbo che li lega) o, se il numero apre il messaggio,
+// "123456 Utilizza questo codice per accedere" (poche parole, senza cifre né punteggiatura)
+private const val AFTER = 50
+private val openingPhrase = Regex("""^[\p{L}\s']{1,25}$""")
+private val before = Regex("""^\s*(è|e'|is|sono|are)\s+(il\s+|lo\s+|la\s+|tuo\s+|tua\s+|your\s+|the\s+|our\s+)*$""", RegexOption.IGNORE_CASE)
+
+fun findCode(raw: String): String? {
+    if (notOtp.containsMatchIn(raw)) return null
+    val content = dates.replace(raw, " ")
     val keywords = otpKeyword.findAll(content).map { it.range }.toList()
     val numbers = otpNumber.findAll(content).toList()
     val match = numbers.firstOrNull { n -> keywords.any { n.range.first - it.last - 1 in 0..AFTER } }
-        ?: numbers.firstOrNull { n -> keywords.any { it.first - n.range.last - 1 in 0..BEFORE } }
+        ?: numbers.firstOrNull { n ->
+            val opens = n.range.first == 0 || content[n.range.first - 1] == '\n'
+            keywords.any {
+                if (it.first <= n.range.last) return@any false
+                val gap = content.substring(n.range.last + 1, it.first)
+                before.matches(gap) || (opens && openingPhrase.matches(gap))
+            }
+        }
     return match?.value?.filter { it.isDigit() }
 }
 

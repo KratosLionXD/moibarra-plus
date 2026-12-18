@@ -30,11 +30,13 @@ class RulesTest {
         assertFalse(decide(backup, whatsapp.copy(ongoing = true)).show)
 
     @Test fun otp() {
+        assertEquals("75921554", findCode("WelfareRND\n75921554 Utilizza questo codice per effettuare l'accesso a Randstad Welfare"))
         assertEquals("123456", decide(Source("Banca", "Il tuo codice è 123-456"), whatsapp).code)
         assertEquals("48213", findCode("48213 is your verification code"))
     }
 
     @Test fun nonSonoOtp() {
+        assertNull(findCode("Hai pagato 3,62 € EUR a Valve Corporation Data transazione 18 dic 2026 Codice ordine 573809610858558977"))
         assertNull(findCode("Memorie 16GB DDR4, Fino a 3200MHz, CL16, 288-pin DIMM"))
         assertNull(findCode("Run Claude Code with our new model, a big step up from October's far older 1017 version"))
         assertNull(findCode("Usa il codice sconto 2025"))
